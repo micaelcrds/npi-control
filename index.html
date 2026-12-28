@@ -29,8 +29,11 @@
       <button data-tab="dashboard" class="tab-btn py-3 text-sm font-medium border-b-2 border-blue-600 text-blue-600 whitespace-nowrap">
         Dashboard / Indicadores
       </button>
+      <button data-tab="consolidacao" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 whitespace-nowrap">
+        Consolidação &amp; Métricas
+      </button>
       <button data-tab="projetos" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 whitespace-nowrap">
-        Gestão de Projetos
+        Gestão de Projetos (Base)
       </button>
       <button data-tab="cadastro" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 whitespace-nowrap">
         + Novo Projeto
@@ -43,7 +46,6 @@
 
     <!-- ABA 1: DASHBOARD -->
     <section id="tab-dashboard" class="tab-panel space-y-6">
-      <!-- KPI Cards -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p class="text-xs font-medium text-slate-500 uppercase">Projetos Totais</p>
@@ -67,7 +69,6 @@
         </div>
       </div>
 
-      <!-- Gráficos Mensais -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <h2 class="text-sm font-semibold text-slate-800 mb-4">Resultados de Prazo 2026 (Matriz vs Filial)</h2>
@@ -84,7 +85,87 @@
       </div>
     </section>
 
-    <!-- ABA 2: GESTÃO DE PROJETOS -->
+    <!-- ABA 2: CONSOLIDAÇÃO (TABELA REALIZAÇÃO, SOMA DE CUSTOS, TABELA CUSTOS, MÉTRICAS) -->
+    <section id="tab-consolidacao" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- TABELA REALIZAÇÃO -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm font-semibold text-slate-800 mb-1">Tabela Realização</h2>
+          <p class="text-xs text-slate-500 mb-4">Média de realização (%) dos projetos concluídos por unidade</p>
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+              <tr>
+                <th class="px-4 py-2">Unidade</th>
+                <th class="px-4 py-2 text-center">Concluídos c/ Data</th>
+                <th class="px-4 py-2 text-right">Média de Realização (%)</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-realizacao-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+
+        <!-- METRICAS -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm font-semibold text-slate-800 mb-1">Métricas de Realização</h2>
+          <p class="text-xs text-slate-500 mb-4">Regra aplicada por dias de atraso na entrega</p>
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+              <tr>
+                <th class="px-4 py-2">Dias de Atraso</th>
+                <th class="px-4 py-2 text-right">Pontuação (%)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">
+              <tr><td class="px-4 py-2">&le; 0 dias (no prazo ou adiantado)</td><td class="px-4 py-2 text-right font-semibold text-emerald-600">100%</td></tr>
+              <tr><td class="px-4 py-2">&le; 10 dias</td><td class="px-4 py-2 text-right font-semibold">80%</td></tr>
+              <tr><td class="px-4 py-2">&le; 20 dias</td><td class="px-4 py-2 text-right font-semibold">60%</td></tr>
+              <tr><td class="px-4 py-2">&le; 30 dias</td><td class="px-4 py-2 text-right font-semibold">40%</td></tr>
+              <tr><td class="px-4 py-2">&gt; 30 dias (mínimo)</td><td class="px-4 py-2 text-right font-semibold text-red-600">30%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TABELA CUSTOS -->
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <h2 class="text-sm font-semibold text-slate-800 mb-1">Tabela Custos (por Responsável e Unidade)</h2>
+        <p class="text-xs text-slate-500 mb-4">Comparativo de custos executados e programados entre projetos concluídos e declinados</p>
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+            <tr>
+              <th class="px-3 py-2">Responsável / Unidade</th>
+              <th class="px-3 py-2 text-right">Exec. (Concluído)</th>
+              <th class="px-3 py-2 text-right">Exec. (Declinado)</th>
+              <th class="px-3 py-2 text-right font-semibold">Soma Exec.</th>
+              <th class="px-3 py-2 text-right">Prog. (Concluído)</th>
+              <th class="px-3 py-2 text-right">Prog. (Declinado)</th>
+              <th class="px-3 py-2 text-right font-semibold">Soma Prog.</th>
+              <th class="px-3 py-2 text-right">Balanço (%)</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-custos-body" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+
+      <!-- SOMA DE CUSTOS -->
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <h2 class="text-sm font-semibold text-slate-800 mb-1">Soma de Custos (Concluídos por Mês)</h2>
+        <p class="text-xs text-slate-500 mb-4">Soma dos custos de implantação executados conforme o mês de entrega executada</p>
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+            <tr>
+              <th class="px-4 py-2">Mês</th>
+              <th class="px-4 py-2 text-right">Matriz</th>
+              <th class="px-4 py-2 text-right">Filial</th>
+              <th class="px-4 py-2 text-right font-semibold">Total Geral</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-soma-custos-body" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABA 3: GESTÃO DE PROJETOS (BASE_DADOS) -->
     <section id="tab-projetos" class="tab-panel hidden space-y-4">
       <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap gap-3 items-center justify-between">
         <div class="flex flex-wrap gap-3">
@@ -131,7 +212,7 @@
       </div>
     </section>
 
-    <!-- ABA 3: NOVO CADASTRO / EDIÇÃO -->
+    <!-- ABA 4: NOVO CADASTRO / EDIÇÃO -->
     <section id="tab-cadastro" class="tab-panel hidden">
       <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm max-w-4xl">
         <div class="flex items-center justify-between mb-6">
