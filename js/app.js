@@ -3,6 +3,8 @@ let projetosCache = [];
 let chartPrazoInstance = null;
 let chartCustosInstance = null;
 
+const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
 document.addEventListener('DOMContentLoaded', () => {
   configurarAbas();
   configurarEventos();
@@ -56,6 +58,7 @@ async function carregarTudo() {
     projetosCache = projetos || [];
     atualizarKPIs(projetosCache);
     renderizarTabela();
+    renderizarConsolidacao(projetosCache);
     renderizarGraficos(indicadores || []);
 
     statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Conectado (${projetosCache.length} projetos)`;
@@ -90,9 +93,104 @@ function atualizarKPIs(projetos) {
   balancoEl.className = `text-2xl font-bold mt-1 ${balanco >= 0 ? 'text-emerald-600' : 'text-red-600'}`;
 }
 
+function renderizarConsolidacao(projetos) {
+  // 1. TABELA REALIZAÇÃO (média dos projetos concluídos com realização válida por unidade)
+  const unidades = ['MATRIZ', 'FILIAL'];
+  const tbRealizacao = document.getElementById('tabela-realizacao-body');
+  let htmlReal = unidades.map(u => {
+    const lista = projetos.filter(p => p.unidade === u && p.status === 'CONCLUIDO' && p.realizacao_pct !== null && p.realizacao_pct !== undefined);
+    const media = lista.length ? lista.reduce((s, p) => s + Number(p.realizacao_pct), 0) / lista.length : null;
+    return `
+      <tr>
+        <td class="px-4 py-2 font-medium">${u}</td>
+        <td class="px-4 py-2 text-center">${lista.length}</td>
+        <td class="px-4 py-2 text-right font-semibold text-blue-600">${fmtPct(media)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const todosConcluidos = projetos.filter(p => p.status === 'CONCLUIDO' && p.realizacao_pct !== null && p.realizacao_pct !== undefined);
+  const mediaGeral = todosConcluidos.length ? todosConcluidos.reduce((s, p) => s + Number(p.realizacao_pct), 0) / todosConcluidos.length : null;
+  htmlReal += `
+    <tr class="bg-slate-50 font-semibold">
+      <td class="px-4 py-2">Total Geral</td>
+      <td class="px-4 py-2 text-center">${todosConcluidos.length}</td>
+      <td class="px-4 py-2 text-right text-blue-700">${fmtPct(mediaGeral)}</td>
+    </tr>
+  `;
+  tbRealizacao.innerHTML = htmlReal;
+
+  // 2. TABELA CUSTOS (por responsável NPI e por unidade)
+  const responsaveis = [...new Set(projetos.map(p => (p.responsavel_npi || 'NÃO INFORMADO').toUpperCase()))].sort();
+  const grupos = [...responsaveis.map(r => ({ label: r, filtro: p => (p.responsavel_npi || 'NÃO INFORMADO').toUpperCase() === r, destaque: false })),
+                  ...unidades.map(u => ({ label: u, filtro: p => p.unidade === u, destaque: true }))];
+
+  const tbCustos = document.getElementById('tabela-custos-body');
+  tbCustos.innerHTML = grupos.map(g => {
+    const lista = projetos.filter(g.filtro);
+    const execConc = lista.filter(p => p.status === 'CONCLUIDO').reduce((s, p) => s + (Number(p.custo_executado) || 0), 0);
+    const execDecl = lista.filter(p => p.status === 'DECLINADO').reduce((s, p) => s + (Number(p.custo_executado) || 0), 0);
+    const somaExec = execConc + execDecl;
+
+    const progConc = lista.filter(p => p.status === 'CONCLUIDO').reduce((s, p) => s + (Number(p.custo_planejado) || 0), 0);
+    const progDecl = lista.filter(p => p.status === 'DECLINADO').reduce((s, p) => s + (Number(p.custo_planejado) || 0), 0);
+    const somaProg = progConc + progDecl;
+
+    const balancoPct = somaProg > 0 ? (somaExec - somaProg) / somaProg : null;
+
+    return `
+      <tr class="${g.destaque ? 'bg-slate-50 font-semibold' : ''}">
+        <td class="px-3 py-2">${g.label}</td>
+        <td class="px-3 py-2 text-right">${fmtMoeda(execConc)}</td>
+        <td class="px-3 py-2 text-right">${fmtMoeda(execDecl)}</td>
+        <td class="px-3 py-2 text-right font-semibold">${fmtMoeda(somaExec)}</td>
+        <td class="px-3 py-2 text-right">${fmtMoeda(progConc)}</td>
+        <td class="px-3 py-2 text-right">${fmtMoeda(progDecl)}</td>
+        <td class="px-3 py-2 text-right font-semibold">${fmtMoeda(somaProg)}</td>
+        <td class="px-3 py-2 text-right ${balancoPct !== null && balancoPct > 0 ? 'text-red-600' : 'text-emerald-600'}">${fmtPct(balancoPct, 2)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  // 3. SOMA DE CUSTOS (executados de projetos concluídos por mês de entrega executada)
+  const concluidosComData = projetos.filter(p => p.status === 'CONCLUIDO' && p.entrega_executada);
+  let totalMatriz = 0;
+  let totalFilial = 0;
+
+  let htmlSoma = MESES.map((sigla, idx) => {
+    const mesNum = idx + 1;
+    const mMatriz = concluidosComData
+      .filter(p => p.unidade === 'MATRIZ' && Number(p.entrega_executada.split('-')[1]) === mesNum)
+      .reduce((s, p) => s + (Number(p.custo_executado) || 0), 0);
+    const mFilial = concluidosComData
+      .filter(p => p.unidade === 'FILIAL' && Number(p.entrega_executada.split('-')[1]) === mesNum)
+      .reduce((s, p) => s + (Number(p.custo_executado) || 0), 0);
+    totalMatriz += mMatriz;
+    totalFilial += mFilial;
+
+    return `
+      <tr>
+        <td class="px-4 py-2 font-medium">${sigla}</td>
+        <td class="px-4 py-2 text-right">${fmtMoeda(mMatriz)}</td>
+        <td class="px-4 py-2 text-right">${fmtMoeda(mFilial)}</td>
+        <td class="px-4 py-2 text-right font-semibold">${fmtMoeda(mMatriz + mFilial)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  htmlSoma += `
+    <tr class="bg-slate-50 font-semibold">
+      <td class="px-4 py-2">Total Geral</td>
+      <td class="px-4 py-2 text-right">${fmtMoeda(totalMatriz)}</td>
+      <td class="px-4 py-2 text-right">${fmtMoeda(totalFilial)}</td>
+      <td class="px-4 py-2 text-right">${fmtMoeda(totalMatriz + totalFilial)}</td>
+    </tr>
+  `;
+  document.getElementById('tabela-soma-custos-body').innerHTML = htmlSoma;
+}
+
 function renderizarGraficos(indicadores) {
-  const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-  const getSerie = (unidade, campo) => meses.map(m => {
+  const getSerie = (unidade, campo) => MESES.map(m => {
     const reg = indicadores.find(i => i.mes_sigla === m && i.unidade === unidade);
     return reg && reg[campo] !== null ? +(Number(reg[campo]) * 100).toFixed(2) : null;
   });
@@ -101,7 +199,7 @@ function renderizarGraficos(indicadores) {
   chartPrazoInstance = new Chart(document.getElementById('chart-prazo'), {
     type: 'line',
     data: {
-      labels: meses,
+      labels: MESES,
       datasets: [
         { label: 'Matriz (%)', data: getSerie('MATRIZ', 'resultado_prazo'), borderColor: '#2563eb', backgroundColor: '#2563eb20', tension: 0.3 },
         { label: 'Filial (%)', data: getSerie('FILIAL', 'resultado_prazo'), borderColor: '#10b981', backgroundColor: '#10b98120', tension: 0.3 }
@@ -118,7 +216,7 @@ function renderizarGraficos(indicadores) {
   chartCustosInstance = new Chart(document.getElementById('chart-custos'), {
     type: 'bar',
     data: {
-      labels: meses,
+      labels: MESES,
       datasets: [
         { label: 'Matriz (%)', data: getSerie('MATRIZ', 'resultado_custos'), backgroundColor: '#3b82f6' },
         { label: 'Filial (%)', data: getSerie('FILIAL', 'resultado_custos'), backgroundColor: '#10b981' }
