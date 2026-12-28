@@ -1,28 +1,361 @@
-<!-- Modal de Login -->
-<div id="modal-login" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-  <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-sm p-6 space-y-4">
-    <div>
-      <h2 class="text-lg font-bold text-slate-900">Acesso — NPI Control</h2>
-      <p class="text-xs text-slate-500">Entre com sua conta para acessar os indicadores</p>
-    </div>
-    <form id="form-login" onsubmit="fazerLogin(event)" class="space-y-3">
-      <div>
-        <label class="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
-        <input type="email" id="login-email" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-      </div>
-      <div>
-        <label class="block text-xs font-medium text-slate-600 mb-1">Senha</label>
-        <input type="password" id="login-senha" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-      </div>
-      <p id="login-feedback" class="text-xs"></p>
-      <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2.5 rounded-lg">
-        Entrar
-      </button>
-    </form>
-  </div>
-</div>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NPI Control — Indicador de Novos Produtos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen font-sans">
 
-<script src="js/config.js"></script>
-<script src="js/metrics.js"></script>
-<script src="js/app.js"></script>
-<script src="js/auth.js"></script>
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div>
+        <h1 class="text-xl font-bold text-slate-900 tracking-tight">NPI Control</h1>
+        <p class="text-xs text-slate-500">Indicador de Novos Produtos — Fase 01 (Custo &amp; Prazo)</p>
+      </div>
+      <div class="flex items-center gap-4">
+        <span id="info-usuario" class="text-xs font-medium text-slate-600 hidden sm:inline"></span>
+        <div class="flex items-center gap-2 text-xs text-slate-500" id="status-conexao">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span> Aguardando login...
+        </div>
+        <button id="btn-sair" onclick="fazerLogout()" class="hidden text-xs text-red-600 hover:underline font-medium">
+          Sair
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Navegação por Abas -->
+  <nav class="bg-white border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-6 overflow-x-auto">
+      <button data-tab="dashboard" class="tab-btn py-3 text-sm font-medium border-b-2 border-blue-600 text-blue-600 whitespace-nowrap">
+        Dashboard / Indicadores
+      </button>
+      <button data-tab="consolidacao" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 whitespace-nowrap">
+        Consolidação &amp; Métricas
+      </button>
+      <button data-tab="projetos" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 whitespace-nowrap">
+        Gestão de Projetos (Base)
+      </button>
+      <button data-tab="cadastro" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 whitespace-nowrap">
+        + Novo Projeto
+      </button>
+    </div>
+  </nav>
+
+  <!-- Conteúdo Principal -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- ABA 1: DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs font-medium text-slate-500 uppercase">Projetos Totais</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1" id="kpi-total">0</p>
+          <p class="text-xs text-slate-500 mt-1" id="kpi-status-detalhe">—</p>
+        </div>
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs font-medium text-slate-500 uppercase">Realização Média (Prazo)</p>
+          <p class="text-2xl font-bold text-blue-600 mt-1" id="kpi-realizacao">—</p>
+          <p class="text-xs text-slate-500 mt-1">Concluídos com data</p>
+        </div>
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs font-medium text-slate-500 uppercase">Custo Planejado Total</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1" id="kpi-plan">R$ 0,00</p>
+          <p class="text-xs text-slate-500 mt-1" id="kpi-exec">Executado: R$ 0,00</p>
+        </div>
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs font-medium text-slate-500 uppercase">Balanço de Custos</p>
+          <p class="text-2xl font-bold mt-1" id="kpi-balanco">R$ 0,00</p>
+          <p class="text-xs text-slate-500 mt-1">Planejado − Executado</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm font-semibold text-slate-800 mb-4">Resultados de Prazo 2026 (Matriz vs Filial)</h2>
+          <div class="h-72">
+            <canvas id="chart-prazo"></canvas>
+          </div>
+        </div>
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm font-semibold text-slate-800 mb-4">Resultados de Custos 2026 (Matriz vs Filial)</h2>
+          <div class="h-72">
+            <canvas id="chart-custos"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 2: CONSOLIDAÇÃO (TABELA REALIZAÇÃO, SOMA DE CUSTOS, TABELA CUSTOS, MÉTRICAS) -->
+    <section id="tab-consolidacao" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- TABELA REALIZAÇÃO -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm font-semibold text-slate-800 mb-1">Tabela Realização</h2>
+          <p class="text-xs text-slate-500 mb-4">Média de realização (%) dos projetos concluídos por unidade</p>
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+              <tr>
+                <th class="px-4 py-2">Unidade</th>
+                <th class="px-4 py-2 text-center">Concluídos c/ Data</th>
+                <th class="px-4 py-2 text-right">Média de Realização (%)</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-realizacao-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+
+        <!-- METRICAS -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm font-semibold text-slate-800 mb-1">Métricas de Realização</h2>
+          <p class="text-xs text-slate-500 mb-4">Regra aplicada por dias de atraso na entrega</p>
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+              <tr>
+                <th class="px-4 py-2">Dias de Atraso</th>
+                <th class="px-4 py-2 text-right">Pontuação (%)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">
+              <tr><td class="px-4 py-2">&le; 0 dias (no prazo ou adiantado)</td><td class="px-4 py-2 text-right font-semibold text-emerald-600">100%</td></tr>
+              <tr><td class="px-4 py-2">&le; 10 dias</td><td class="px-4 py-2 text-right font-semibold">80%</td></tr>
+              <tr><td class="px-4 py-2">&le; 20 dias</td><td class="px-4 py-2 text-right font-semibold">60%</td></tr>
+              <tr><td class="px-4 py-2">&le; 30 dias</td><td class="px-4 py-2 text-right font-semibold">40%</td></tr>
+              <tr><td class="px-4 py-2">&gt; 30 dias (mínimo)</td><td class="px-4 py-2 text-right font-semibold text-red-600">30%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TABELA CUSTOS -->
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <h2 class="text-sm font-semibold text-slate-800 mb-1">Tabela Custos (por Responsável e Unidade)</h2>
+        <p class="text-xs text-slate-500 mb-4">Comparativo de custos executados e programados entre projetos concluídos e declinados</p>
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+            <tr>
+              <th class="px-3 py-2">Responsável / Unidade</th>
+              <th class="px-3 py-2 text-right">Exec. (Concluído)</th>
+              <th class="px-3 py-2 text-right">Exec. (Declinado)</th>
+              <th class="px-3 py-2 text-right font-semibold">Soma Exec.</th>
+              <th class="px-3 py-2 text-right">Prog. (Concluído)</th>
+              <th class="px-3 py-2 text-right">Prog. (Declinado)</th>
+              <th class="px-3 py-2 text-right font-semibold">Soma Prog.</th>
+              <th class="px-3 py-2 text-right">Balanço (%)</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-custos-body" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+
+      <!-- SOMA DE CUSTOS -->
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <h2 class="text-sm font-semibold text-slate-800 mb-1">Soma de Custos (Concluídos por Mês)</h2>
+        <p class="text-xs text-slate-500 mb-4">Soma dos custos de implantação executados conforme o mês de entrega executada</p>
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+            <tr>
+              <th class="px-4 py-2">Mês</th>
+              <th class="px-4 py-2 text-right">Matriz</th>
+              <th class="px-4 py-2 text-right">Filial</th>
+              <th class="px-4 py-2 text-right font-semibold">Total Geral</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-soma-custos-body" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABA 3: GESTÃO DE PROJETOS (BASE_DADOS) -->
+    <section id="tab-projetos" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap gap-3 items-center justify-between">
+        <div class="flex flex-wrap gap-3">
+          <input type="text" id="filtro-busca" placeholder="Buscar projeto, cliente ou molde..." class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <select id="filtro-unidade" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="">Todas Unidades</option>
+            <option value="MATRIZ">MATRIZ</option>
+            <option value="FILIAL">FILIAL</option>
+          </select>
+          <select id="filtro-status" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="">Todos Status</option>
+            <option value="EM ANDAMENTO">EM ANDAMENTO</option>
+            <option value="CONCLUIDO">CONCLUIDO</option>
+            <option value="DECLINADO">DECLINADO</option>
+          </select>
+        </div>
+        <button id="btn-recarregar" class="text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-medium">
+          Atualizar Lista
+        </button>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+            <tr>
+              <th class="px-4 py-3">Item</th>
+              <th class="px-4 py-3">Unidade</th>
+              <th class="px-4 py-3">Status</th>
+              <th class="px-4 py-3">Cliente</th>
+              <th class="px-4 py-3">Projeto / Molde</th>
+              <th class="px-4 py-3">Resp. NPI</th>
+              <th class="px-4 py-3 text-right">Planejado</th>
+              <th class="px-4 py-3 text-right">Executado</th>
+              <th class="px-4 py-3 text-right">Balanço</th>
+              <th class="px-4 py-3 text-center">Entrega Plan.</th>
+              <th class="px-4 py-3 text-center">Realização</th>
+              <th class="px-4 py-3 text-center">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-projetos-body" class="divide-y divide-slate-200">
+            <tr><td colspan="12" class="text-center py-6 text-slate-400">Faça login para visualizar os projetos.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABA 4: NOVO CADASTRO / EDIÇÃO -->
+    <section id="tab-cadastro" class="tab-panel hidden">
+      <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm max-w-4xl">
+        <div class="flex items-center justify-between mb-6">
+          <h2 class="text-lg font-bold text-slate-900" id="form-titulo">Cadastrar Novo Projeto</h2>
+          <button type="button" id="btn-cancelar-edicao" class="hidden text-xs text-slate-500 hover:text-slate-800 underline">
+            Cancelar edição e criar novo
+          </button>
+        </div>
+
+        <form id="form-projeto" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <input type="hidden" id="edit-id" />
+
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Item / Código</label>
+            <input type="number" id="f-item" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Ex: 32" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Unidade *</label>
+            <select id="f-unidade" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+              <option value="FILIAL">FILIAL</option>
+              <option value="MATRIZ">MATRIZ</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Status *</label>
+            <select id="f-status" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+              <option value="EM ANDAMENTO">EM ANDAMENTO</option>
+              <option value="CONCLUIDO">CONCLUIDO</option>
+              <option value="DECLINADO">DECLINADO</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Cliente *</label>
+            <input type="text" id="f-cliente" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Ex: HONDA, VISTEON..." />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Responsável (NPI)</label>
+            <input type="text" id="f-resp" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Ex: DAVID, LUCIANA..." />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Tipo de Projeto</label>
+            <select id="f-tipo" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
+              <option value="NOVO PRODUTO">NOVO PRODUTO</option>
+              <option value="NOVA VERSÃO">NOVA VERSÃO</option>
+              <option value="REPEAT MOLD">REPEAT MOLD</option>
+            </select>
+          </div>
+
+          <div class="md:col-span-2">
+            <label class="block text-xs font-medium text-slate-600 mb-1">Nome do Projeto *</label>
+            <input type="text" id="f-nome" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Ex: CAPA CORRENTE - K62J" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">NNP</label>
+            <input type="text" id="f-nnp" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Ex: 065-25" />
+          </div>
+
+          <div class="md:col-span-3">
+            <label class="block text-xs font-medium text-slate-600 mb-1">Molde(s) / Produto(s)</label>
+            <input type="text" id="f-molde" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Ex: 110271" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Custo Planejado (R$)</label>
+            <input type="number" step="0.01" id="f-custo-plan" value="0" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Custo Executado (R$)</label>
+            <input type="number" step="0.01" id="f-custo-exec" value="0" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Emissão do Cronograma</label>
+            <input type="date" id="f-dt-emissao" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Kickoff Planejado</label>
+            <input type="date" id="f-dt-k-plan" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Kickoff Executado</label>
+            <input type="date" id="f-dt-k-exec" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Entrega Planejada</label>
+            <input type="date" id="f-dt-e-plan" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Entrega Executada</label>
+            <input type="date" id="f-dt-e-exec" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <div class="md:col-span-2">
+            <label class="block text-xs font-medium text-slate-600 mb-1">Notas / Observações</label>
+            <input type="text" id="f-notas" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="Motivo de atraso, observações gerais..." />
+          </div>
+
+          <div class="md:col-span-3 pt-4 flex items-center gap-3">
+            <button type="submit" id="btn-salvar" class="bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm px-6 py-2.5 rounded-lg">
+              Salvar Projeto
+            </button>
+            <span id="form-feedback" class="text-sm"></span>
+          </div>
+        </form>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modal de Login -->
+  <div id="modal-login" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-sm p-6 space-y-4">
+      <div>
+        <h2 class="text-lg font-bold text-slate-900">Acesso — NPI Control</h2>
+        <p class="text-xs text-slate-500">Entre com sua conta para acessar os indicadores</p>
+      </div>
+      <form id="form-login" onsubmit="fazerLogin(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
+          <input type="email" id="login-email" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Senha</label>
+          <input type="password" id="login-senha" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <p id="login-feedback" class="text-xs"></p>
+        <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2.5 rounded-lg">
+          Entrar
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/metrics.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
