@@ -8,7 +8,7 @@ const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'O
 document.addEventListener('DOMContentLoaded', () => {
   configurarAbas();
   configurarEventos();
-  carregarTudo();
+  iniciarAutenticacao();
 });
 
 function configurarAbas() {
@@ -94,7 +94,7 @@ function atualizarKPIs(projetos) {
 }
 
 function renderizarConsolidacao(projetos) {
-  // 1. TABELA REALIZAÇÃO (média dos projetos concluídos com realização válida por unidade)
+  // 1. TABELA REALIZAÇÃO
   const unidades = ['MATRIZ', 'FILIAL'];
   const tbRealizacao = document.getElementById('tabela-realizacao-body');
   let htmlReal = unidades.map(u => {
@@ -120,10 +120,12 @@ function renderizarConsolidacao(projetos) {
   `;
   tbRealizacao.innerHTML = htmlReal;
 
-  // 2. TABELA CUSTOS (por responsável NPI e por unidade)
+  // 2. TABELA CUSTOS
   const responsaveis = [...new Set(projetos.map(p => (p.responsavel_npi || 'NÃO INFORMADO').toUpperCase()))].sort();
-  const grupos = [...responsaveis.map(r => ({ label: r, filtro: p => (p.responsavel_npi || 'NÃO INFORMADO').toUpperCase() === r, destaque: false })),
-                  ...unidades.map(u => ({ label: u, filtro: p => p.unidade === u, destaque: true }))];
+  const grupos = [
+    ...responsaveis.map(r => ({ label: r, filtro: p => (p.responsavel_npi || 'NÃO INFORMADO').toUpperCase() === r, destaque: false })),
+    ...unidades.map(u => ({ label: u, filtro: p => p.unidade === u, destaque: true }))
+  ];
 
   const tbCustos = document.getElementById('tabela-custos-body');
   tbCustos.innerHTML = grupos.map(g => {
@@ -152,7 +154,7 @@ function renderizarConsolidacao(projetos) {
     `;
   }).join('');
 
-  // 3. SOMA DE CUSTOS (executados de projetos concluídos por mês de entrega executada)
+  // 3. SOMA DE CUSTOS
   const concluidosComData = projetos.filter(p => p.status === 'CONCLUIDO' && p.entrega_executada);
   let totalMatriz = 0;
   let totalFilial = 0;
