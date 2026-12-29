@@ -1,3 +1,5 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,6 +12,7 @@
           integrity="sha384-QNblkbyxBIEDBeWMlGbRmPym07awAt0w3j/IL6gBfgQ85NJYarUUYonyyUpT8zPS" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
           integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen font-sans antialiased">
 
@@ -211,7 +214,7 @@
       <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
         <div class="flex flex-wrap gap-3 items-center justify-between">
           <div class="flex flex-wrap gap-3 grow">
-            <input type="search" id="filtro-busca" aria-label="Buscar" placeholder="Buscar projeto, cliente, molde ou responsável..." class="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full sm:w-80 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <input type="search" id="filtro-busca" aria-label="Buscar" placeholder="Buscar projeto, cliente, molde ou responsável..." class="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full sm:w-72 focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <select id="filtro-unidade" aria-label="Unidade" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
               <option value="">Todas Unidades</option>
               <option value="MATRIZ">MATRIZ</option>
@@ -223,13 +226,25 @@
               <option value="CONCLUIDO">CONCLUIDO</option>
               <option value="DECLINADO">DECLINADO</option>
             </select>
+            <select id="filtro-responsavel" aria-label="Responsável" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">Todos Responsáveis</option>
+            </select>
+            <div class="flex items-center gap-1.5 text-xs text-slate-500">
+              <span>Entrega:</span>
+              <input type="date" id="filtro-data-inicio" aria-label="Entrega planejada a partir de" class="bg-white border border-slate-300 rounded-lg px-2 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <span>até</span>
+              <input type="date" id="filtro-data-fim" aria-label="Entrega planejada até" class="bg-white border border-slate-300 rounded-lg px-2 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
           </div>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <button type="button" id="btn-recarregar" class="text-sm bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg font-medium disabled:opacity-50">
               Atualizar Lista
             </button>
-            <button type="button" id="btn-exportar-csv" disabled class="text-sm bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed">
+            <button type="button" id="btn-exportar-csv" disabled class="text-sm bg-white border border-blue-600 text-blue-700 hover:bg-blue-50 px-3 py-2 rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed">
               Exportar CSV
+            </button>
+            <button type="button" id="btn-exportar-excel" disabled class="text-sm bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed">
+              Exportar Excel
             </button>
           </div>
         </div>
@@ -241,19 +256,19 @@
 
       <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
         <table class="w-full min-w-[1180px] text-sm text-left">
-          <thead class="bg-slate-100 text-slate-600 uppercase text-xs whitespace-nowrap">
+          <thead id="tabela-projetos-head" class="bg-slate-100 text-slate-600 uppercase text-xs whitespace-nowrap select-none">
             <tr>
-              <th class="px-3 py-3">Item</th>
-              <th class="px-3 py-3">Unidade</th>
-              <th class="px-3 py-3">Status</th>
-              <th class="px-3 py-3">Cliente</th>
-              <th class="px-3 py-3">Projeto / Molde</th>
-              <th class="px-3 py-3">Resp. NPI</th>
-              <th class="px-3 py-3 text-right">Planejado</th>
-              <th class="px-3 py-3 text-right">Executado</th>
-              <th class="px-3 py-3 text-right">Balanço</th>
-              <th class="px-3 py-3 text-center">Entrega Plan.</th>
-              <th class="px-3 py-3 text-center" title="Realização de prazo">Realiz.</th>
+              <th data-sort="item_codigo" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Item <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="unidade" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Unidade <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="status" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Status <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="cliente" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Cliente <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="nome_projeto" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Projeto / Molde <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="responsavel_npi" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Resp. NPI <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="custo_planejado" class="px-3 py-3 text-right cursor-pointer hover:bg-slate-200">Planejado <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="custo_executado" class="px-3 py-3 text-right cursor-pointer hover:bg-slate-200">Executado <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="balanco" class="px-3 py-3 text-right cursor-pointer hover:bg-slate-200">Balanço <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="entrega_planejada" class="px-3 py-3 text-center cursor-pointer hover:bg-slate-200">Entrega Plan. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="realizacao_pct" class="px-3 py-3 text-center cursor-pointer hover:bg-slate-200" title="Realização de prazo">Realiz. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
               <th class="px-3 py-3 text-center sticky right-0 bg-slate-100">Ações</th>
             </tr>
           </thead>
@@ -280,8 +295,8 @@
           <fieldset class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <legend class="text-sm font-semibold text-slate-800 mb-3">Identificação</legend>
             <div>
-              <label for="f-item">Item / Código</label>
-              <input type="number" min="0" step="1" id="f-item" placeholder="Ex: 32" />
+              <label for="f-item">Item / Código (Automático)</label>
+              <input type="number" id="f-item" readonly class="bg-slate-100 text-slate-500 cursor-not-allowed" title="Gerado automaticamente pelo sistema" />
             </div>
             <div>
               <label for="f-unidade">Unidade *</label>
