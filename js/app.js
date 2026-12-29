@@ -1,5 +1,5 @@
 // js/app.js
-// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV e formulário.
+// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel e formulário.
 // Nenhum dado vindo do banco é inserido via innerHTML: tudo passa por textContent.
 
 let projetosCache = [];
@@ -8,6 +8,7 @@ let chartPrazoInstance = null;
 let chartCustosInstance = null;
 let anoSelecionado = null;
 let sequenciaCarga = 0;
+let ordenacao = { coluna: 'item_codigo', direcao: 'asc' };
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const UNIDADES = ['MATRIZ', 'FILIAL'];
@@ -26,7 +27,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
 const $ = id => document.getElementById(id);
 
-/** Cria um elemento. Textos (inclusive filhos string) nunca são interpretados como HTML. */
 function el(tag, opcoes = {}, filhos = []) {
   const { classe, texto, ...atributos } = opcoes;
   const node = document.createElement(tag);
@@ -60,7 +60,6 @@ function mostrarToast(mensagem, tipo = 'info') {
   setTimeout(() => toast.remove(), tipo === 'erro' ? 9000 : 5000);
 }
 
-/** Modal de confirmação. Resolve true somente se o usuário confirmar. */
 function confirmar({ titulo, mensagem, textoConfirmar = 'Confirmar' }) {
   const dialogo = $('modal-confirmacao');
   if (dialogo.open) return Promise.resolve(false);
@@ -121,13 +120,29 @@ function configurarEventos() {
   $('filtro-busca').addEventListener('input', renderizarTabela);
   $('filtro-unidade').addEventListener('change', renderizarTabela);
   $('filtro-status').addEventListener('change', renderizarTabela);
+  $('filtro-responsavel').addEventListener('change', renderizarTabela);
+  $('filtro-data-inicio').addEventListener('change', renderizarTabela);
+  $('filtro-data-fim').addEventListener('change', renderizarTabela);
   $('btn-limpar-filtros').addEventListener('click', limparFiltros);
   $('btn-exportar-csv').addEventListener('click', exportarCSV);
+  $('btn-exportar-excel').addEventListener('click', exportarExcel);
   $('btn-recarregar').addEventListener('click', carregarTudo);
   $('form-projeto').addEventListener('submit', salvarProjeto);
   $('btn-cancelar-edicao').addEventListener('click', resetarFormulario);
   $('form-projeto').addEventListener('input', atualizarPreviaFormulario);
   $('form-projeto').addEventListener('change', atualizarPreviaFormulario);
+
+  $('tabela-projetos-head').addEventListener('click', evento => {
+    const th = evento.target.closest('th[data-sort]');
+    if (!th) return;
+    const coluna = th.dataset.sort;
+    if (ordenacao.coluna === coluna) {
+      ordenacao.direcao = ordenacao.direcao === 'asc' ? 'desc' : 'asc';
+    } else {
+      ordenacao = { coluna, direcao: 'asc' };
+    }
+    renderizarTabela();
+  });
 
   document.querySelectorAll('.filtro-ano').forEach(select => {
     select.addEventListener('change', () => {
@@ -136,7 +151,6 @@ function configurarEventos() {
     });
   });
 
-  // Delegação: nenhum onclick montado com dados do banco.
   $('tabela-projetos-body').addEventListener('click', evento => {
     const botao = evento.target.closest('button[data-acao]');
     if (!botao) return;
@@ -186,13 +200,12 @@ async function carregarTudo() {
   botao.disabled = true;
   definirStatusConexao('espera', 'Carregando...');
 
-  // Consultas independentes: a falha dos indicadores não derruba a lista de projetos.
   const [proj, ind] = await Promise.all([
     consultar(supabaseClient.from('vw_projetos_indicadores').select('*').order('item_codigo', { ascending: true })),
     consultar(supabaseClient.from('indicadores_mensais').select('*').order('ano', { ascending: true }).order('mes_numero', { ascending: true }))
   ]);
 
-  if (carga !== sequenciaCarga) return; // resposta antiga (houve nova carga ou logout)
+  if (carga !== sequenciaCarga) return;
   botao.disabled = false;
 
   if (proj.error) {
@@ -212,13 +225,14 @@ async function carregarTudo() {
   }
 
   atualizarOpcoesAno();
+  atualizarOpcoesResponsavel();
+  if (!$('edit-id').value) $('f-item').value = proximoItemCodigo();
   renderizarTabela();
   renderizarPorAno();
 
   definirStatusConexao(ind.error ? 'parcial' : 'ok', `Conectado (${projetosCache.length} projetos)`);
 }
 
-/** Remove da tela e da memória os dados do usuário anterior. */
 function limparDados() {
   sequenciaCarga++;
   projetosCache = [];
@@ -233,11 +247,15 @@ function limparDados() {
   $('tabela-projetos-body').replaceChildren(linhaMensagem('Faça login para visualizar os projetos.'));
   $('contagem-filtro').textContent = '';
   $('btn-exportar-csv').disabled = true;
+  $('btn-exportar-excel').disabled = true;
   $('btn-recarregar').disabled = false;
   atualizarKPIs([]);
   $('filtro-busca').value = '';
   $('filtro-unidade').value = '';
   $('filtro-status').value = '';
+  $('filtro-responsavel').value = '';
+  $('filtro-data-inicio').value = '';
+  $('filtro-data-fim').value = '';
   resetarFormulario();
   if ($('modal-confirmacao').open) $('modal-confirmacao').close();
   definirStatusConexao('espera', 'Aguardando login...');
@@ -257,7 +275,6 @@ function atualizarOpcoesAno() {
   const anos = [...new Set([...comDados, anoAtual])].sort((a, b) => b - a);
 
   if (!anos.includes(anoSelecionado)) {
-    // Ano atual se já houver dados nele; senão, o mais recente com dados (virada de ano).
     anoSelecionado = comDados.includes(anoAtual) || !comDados.length ? anoAtual : Math.max(...comDados);
   }
 
@@ -326,7 +343,6 @@ function atualizarKPIs(projetos) {
   const andamento = projetos.filter(p => statusDe(p) === 'EM ANDAMENTO').length;
   const declinados = projetos.filter(p => statusDe(p) === 'DECLINADO').length;
 
-  // Mesma base da TABELA REALIZAÇÃO: apenas concluídos com realização calculada.
   const mediaRealizacao = mediaCampo(projetos.filter(concluidoComRealizacao), 'realizacao_pct');
 
   const totalPlan = somarCampo(projetos, 'custo_planejado');
@@ -379,7 +395,6 @@ function renderizarConsolidacao(projetos) {
   renderizarSomaCustos(projetos);
 }
 
-// 1. TABELA REALIZAÇÃO
 function renderizarTabelaRealizacao(projetos) {
   const linha = (rotulo, lista, classeLinha) => el('tr', { classe: classeLinha }, [
     celula(rotulo, 'font-medium'),
@@ -394,7 +409,6 @@ function renderizarTabelaRealizacao(projetos) {
   );
 }
 
-// 2. TABELA CUSTOS
 function renderizarTabelaCustos(projetos) {
   const responsavelDe = p => String(p.responsavel_npi ?? '').trim().toUpperCase() || 'NÃO INFORMADO';
   const responsaveis = [...new Set(projetos.map(responsavelDe))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
@@ -435,7 +449,6 @@ function renderizarTabelaCustos(projetos) {
   );
 }
 
-// 3. SOMA DE CUSTOS (somente o ano selecionado)
 function renderizarSomaCustos(projetos) {
   const doAno = projetos.filter(p =>
     statusDe(p) === 'CONCLUIDO' &&
@@ -485,7 +498,6 @@ function opcoesGrafico() {
     },
     scales: {
       x: { grid: { display: false } },
-      // suggestedMax (e não max): resultados acima de 100% continuam visíveis.
       y: { beginAtZero: true, suggestedMax: 100, grid: { color: '#e2e8f0' }, ticks: { callback: fmt } }
     }
   };
@@ -523,19 +535,84 @@ function renderizarGraficos(indicadores) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Gestão de projetos: filtros, tabela e CSV                           */
+/* Gestão de projetos: filtros, ordenação, tabela, CSV e Excel         */
 /* ------------------------------------------------------------------ */
+
+function proximoItemCodigo() {
+  const max = projetosCache.reduce((maior, p) => {
+    const n = Number(p.item_codigo);
+    return Number.isFinite(n) && n > maior ? n : maior;
+  }, 0);
+  return max + 1;
+}
+
+function atualizarOpcoesResponsavel() {
+  const select = $('filtro-responsavel');
+  const atual = select.value;
+  const responsaveis = [...new Set(
+    projetosCache.map(p => String(p.responsavel_npi ?? '').trim().toUpperCase()).filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+  select.replaceChildren(
+    el('option', { value: '', texto: 'Todos Responsáveis' }),
+    ...responsaveis.map(r => el('option', { value: r, texto: r }))
+  );
+  if (responsaveis.includes(atual)) select.value = atual;
+}
+
+function valorParaOrdenacao(p, coluna) {
+  if (coluna === 'balanco') return calcularBalancoCusto(p.custo_planejado, p.custo_executado);
+  if (['item_codigo', 'custo_planejado', 'custo_executado', 'realizacao_pct'].includes(coluna)) {
+    return temNumero(p[coluna]) ? Number(p[coluna]) : null;
+  }
+  if (coluna === 'entrega_planejada') return parseDataISO(p.entrega_planejada)?.utc ?? null;
+  return String(p[coluna] ?? '').trim().toUpperCase() || null;
+}
+
+function atualizarIndicadoresOrdenacao() {
+  document.querySelectorAll('#tabela-projetos-head th[data-sort]').forEach(th => {
+    const ind = th.querySelector('.sort-ind');
+    const ativa = th.dataset.sort === ordenacao.coluna;
+    ind.textContent = ativa ? (ordenacao.direcao === 'asc' ? '▲' : '▼') : '⇅';
+    ind.className = `sort-ind ml-0.5 ${ativa ? 'text-blue-600' : 'text-slate-300'}`;
+  });
+}
 
 function obterProjetosFiltrados() {
   const busca = normalizarTexto($('filtro-busca').value);
   const unidade = $('filtro-unidade').value;
   const status = $('filtro-status').value;
+  const resp = $('filtro-responsavel').value;
+  const dtInicio = $('filtro-data-inicio').value;
+  const dtFim = $('filtro-data-fim').value;
 
-  return projetosCache.filter(p => {
+  const filtrados = projetosCache.filter(p => {
     const texto = normalizarTexto([p.nome_projeto, p.cliente, p.molde_produtos, p.responsavel_npi].filter(Boolean).join(' '));
+    const respProj = String(p.responsavel_npi ?? '').trim().toUpperCase();
+    const dtEntrega = parseDataISO(p.entrega_planejada) ? String(p.entrega_planejada).slice(0, 10) : '';
+
+    const matchData = (!dtInicio && !dtFim) || (
+      dtEntrega &&
+      (!dtInicio || dtEntrega >= dtInicio) &&
+      (!dtFim || dtEntrega <= dtFim)
+    );
+
     return (!unidade || unidadeDe(p) === unidade) &&
       (!status || statusDe(p) === status) &&
+      (!resp || respProj === resp) &&
+      matchData &&
       (!busca || texto.includes(busca));
+  });
+
+  const mult = ordenacao.direcao === 'asc' ? 1 : -1;
+  return filtrados.sort((a, b) => {
+    const va = valorParaOrdenacao(a, ordenacao.coluna);
+    const vb = valorParaOrdenacao(b, ordenacao.coluna);
+    if (va === null && vb === null) return 0;
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * mult;
+    return String(va).localeCompare(String(vb), 'pt-BR') * mult;
   });
 }
 
@@ -543,6 +620,9 @@ function limparFiltros() {
   $('filtro-busca').value = '';
   $('filtro-unidade').value = '';
   $('filtro-status').value = '';
+  $('filtro-responsavel').value = '';
+  $('filtro-data-inicio').value = '';
+  $('filtro-data-fim').value = '';
   renderizarTabela();
 }
 
@@ -617,20 +697,28 @@ function linhaProjeto(p) {
 
 function renderizarTabela(erro) {
   const tbody = $('tabela-projetos-body');
-  // Listeners de "input"/"change" passam um Event; só uma string indica erro de carga.
   if (typeof erro === 'string') {
     tbody.replaceChildren(linhaMensagem('Não foi possível carregar os projetos.', erro, { nome: 'tentar-novamente', rotulo: 'Tentar novamente' }));
     return;
   }
 
+  atualizarIndicadoresOrdenacao();
   const filtrados = obterProjetosFiltrados();
-  const filtrando = Boolean($('filtro-busca').value.trim() || $('filtro-unidade').value || $('filtro-status').value);
+  const filtrando = Boolean(
+    $('filtro-busca').value.trim() ||
+    $('filtro-unidade').value ||
+    $('filtro-status').value ||
+    $('filtro-responsavel').value ||
+    $('filtro-data-inicio').value ||
+    $('filtro-data-fim').value
+  );
 
   $('contagem-filtro').textContent = filtrando
     ? `${filtrados.length} de ${projetosCache.length} projetos`
     : `${projetosCache.length} projetos`;
   $('btn-limpar-filtros').classList.toggle('hidden', !filtrando);
   $('btn-exportar-csv').disabled = !filtrados.length;
+  $('btn-exportar-excel').disabled = !filtrados.length;
 
   if (!filtrados.length) {
     tbody.replaceChildren(filtrando
@@ -642,10 +730,6 @@ function renderizarTabela(erro) {
   tbody.replaceChildren(...filtrados.map(linhaProjeto));
 }
 
-/**
- * Escapa uma célula CSV. Textos iniciados por = + - @ recebem apóstrofo para que o Excel
- * não os execute como fórmula. Números são formatados com vírgula decimal (pt-BR).
- */
 function celulaCSV(valor) {
   let texto;
   if (typeof valor === 'number') {
@@ -687,7 +771,6 @@ function exportarCSV() {
     ...lista.map(p => colunas.map(([, obter]) => celulaCSV(obter(p))).join(';'))
   ];
 
-  // BOM para o Excel reconhecer UTF-8 (acentos).
   const blob = new Blob(['\uFEFF' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = el('a', { href: url, download: `npi-projetos-${hojeISO()}.csv` });
@@ -696,6 +779,171 @@ function exportarCSV() {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   mostrarToast(`${lista.length} projeto(s) exportado(s).`, 'sucesso');
+}
+
+async function exportarExcel() {
+  const lista = obterProjetosFiltrados();
+  if (!usuarioAtual || !lista.length) {
+    mostrarToast('Não há projetos para exportar.', 'aviso');
+    return;
+  }
+  if (typeof ExcelJS === 'undefined') {
+    mostrarToast('Biblioteca ExcelJS não carregada. Recarregue a página.', 'erro');
+    return;
+  }
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'NPI Control';
+  wb.created = new Date();
+
+  const ws = wb.addWorksheet('Projetos NPI', {
+    views: [{ state: 'frozen', ySplit: 4 }],
+    pageSetup: {
+      paperSize: 9,
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }
+    }
+  });
+
+  ws.mergeCells('A1:L1');
+  const titulo = ws.getCell('A1');
+  titulo.value = 'NPI CONTROL — GESTÃO DE NOVOS PRODUTOS (FASE 01)';
+  titulo.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+  titulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+  titulo.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  ws.getRow(1).height = 28;
+
+  ws.mergeCells('A2:L2');
+  const subtitulo = ws.getCell('A2');
+  subtitulo.value = `Gerado em ${fmtDataBR(hojeISO())} · ${lista.length} projeto(s) · Por: ${usuarioAtual.email}`;
+  subtitulo.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
+  subtitulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+  subtitulo.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  ws.getRow(2).height = 18;
+  ws.getRow(3).height = 8;
+
+  const colunas = [
+    { header: 'ITEM', width: 7, align: 'center' },
+    { header: 'UNIDADE', width: 10, align: 'center' },
+    { header: 'STATUS', width: 15, align: 'center' },
+    { header: 'CLIENTE', width: 15, align: 'left' },
+    { header: 'PROJETO', width: 32, align: 'left' },
+    { header: 'MOLDE / PRODUTO', width: 18, align: 'left' },
+    { header: 'RESP. NPI', width: 14, align: 'left' },
+    { header: 'PLANEJADO (R$)', width: 16, align: 'right' },
+    { header: 'EXECUTADO (R$)', width: 16, align: 'right' },
+    { header: 'BALANÇO (R$)', width: 16, align: 'right' },
+    { header: 'ENTREGA PLAN.', width: 14, align: 'center' },
+    { header: 'REALIZ. (%)', width: 12, align: 'center' }
+  ];
+
+  const headerRow = ws.getRow(4);
+  headerRow.height = 24;
+  colunas.forEach((col, i) => {
+    const cell = headerRow.getCell(i + 1);
+    cell.value = col.header;
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
+    cell.alignment = { vertical: 'middle', horizontal: col.align, wrapText: true };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FF1D4ED8' } },
+      bottom: { style: 'medium', color: { argb: 'FF1E3A8A' } },
+      left: { style: 'thin', color: { argb: 'FF1D4ED8' } },
+      right: { style: 'thin', color: { argb: 'FF1D4ED8' } }
+    };
+    ws.getColumn(i + 1).width = col.width;
+  });
+
+  const bordaFina = {
+    top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+    bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+    left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+    right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+  };
+
+  lista.forEach((p, idx) => {
+    const rowNum = 5 + idx;
+    const row = ws.getRow(rowNum);
+    const balanco = calcularBalancoCusto(p.custo_planejado, p.custo_executado);
+    const dtPlan = parseDataISO(p.entrega_planejada);
+
+    const valores = [
+      temNumero(p.item_codigo) ? Number(p.item_codigo) : '',
+      p.unidade || '',
+      p.status || '',
+      p.cliente || '',
+      p.nome_projeto || '',
+      p.molde_produtos || '',
+      p.responsavel_npi || '',
+      toNumero(p.custo_planejado),
+      toNumero(p.custo_executado),
+      balanco,
+      dtPlan ? new Date(dtPlan.ano, dtPlan.mes - 1, dtPlan.dia) : '',
+      temNumero(p.realizacao_pct) ? Number(p.realizacao_pct) : ''
+    ];
+
+    valores.forEach((val, i) => {
+      const cell = row.getCell(i + 1);
+      cell.value = val;
+      cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF0F172A' } };
+      cell.alignment = { vertical: 'middle', horizontal: colunas[i].align, wrapText: i === 4 || i === 5 };
+      cell.border = bordaFina;
+      if (idx % 2 === 1) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+      }
+      if (i === 7 || i === 8 || i === 9) cell.numFmt = 'R$ #,##0.00';
+      if (i === 9) cell.font = { ...cell.font, bold: true, color: { argb: balanco >= 0 ? 'FF059669' : 'FFDC2626' } };
+      if (i === 10 && val instanceof Date) cell.numFmt = 'dd/mm/yyyy';
+      if (i === 11 && typeof val === 'number') cell.numFmt = '0%';
+    });
+  });
+
+  const ultimaDados = 4 + lista.length;
+  const totalRowNum = ultimaDados + 1;
+  const totalRow = ws.getRow(totalRowNum);
+  totalRow.height = 22;
+
+  ws.mergeCells(`A${totalRowNum}:G${totalRowNum}`);
+  const lblTotal = totalRow.getCell(1);
+  lblTotal.value = 'TOTAIS';
+  lblTotal.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+  lblTotal.alignment = { vertical: 'middle', horizontal: 'right' };
+
+  [8, 9, 10].forEach(colIdx => {
+    const colLetra = ws.getColumn(colIdx).letter;
+    const cell = totalRow.getCell(colIdx);
+    cell.value = { formula: `SUM(${colLetra}5:${colLetra}${ultimaDados})` };
+    cell.numFmt = 'R$ #,##0.00';
+    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'right' };
+  });
+
+  const mediaReal = totalRow.getCell(12);
+  mediaReal.value = { formula: `IFERROR(AVERAGE(L5:L${ultimaDados}),0)` };
+  mediaReal.numFmt = '0.0%';
+  mediaReal.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1D4ED8' } };
+  mediaReal.alignment = { vertical: 'middle', horizontal: 'center' };
+
+  for (let i = 1; i <= 12; i++) {
+    const c = totalRow.getCell(i);
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+    c.border = { top: { style: 'medium', color: { argb: 'FF1E3A8A' } }, bottom: { style: 'double', color: { argb: 'FF1E3A8A' } } };
+  }
+
+  ws.pageSetup.printTitlesRow = '1:4';
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const link = el('a', { href: url, download: `NPI-Control-${hojeISO()}.xlsx` });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  mostrarToast(`Excel exportado com ${lista.length} projeto(s).`, 'sucesso');
 }
 
 /* ------------------------------------------------------------------ */
@@ -731,7 +979,6 @@ function atualizarPreviaFormulario() {
   $('previa-prazo').textContent = prazo;
 }
 
-/** Seleciona o valor; se o banco tiver um valor fora da lista, preserva-o como opção. */
 function definirSelect(id, valor) {
   const select = $(id);
   select.querySelectorAll('option[data-extra]').forEach(o => o.remove());
@@ -757,8 +1004,10 @@ async function salvarProjeto(e) {
   }
 
   const texto = campo => $(campo).value.trim();
+  const itemAuto = id ? Number($('f-item').value) : proximoItemCodigo();
+
   const payload = {
-    item_codigo: $('f-item').value ? Number($('f-item').value) : null,
+    item_codigo: itemAuto,
     unidade: $('f-unidade').value,
     status: $('f-status').value,
     cliente: texto('f-cliente').toUpperCase(),
@@ -793,7 +1042,6 @@ async function salvarProjeto(e) {
       ? await tabela.update(payload).eq('id', id).select('id')
       : await tabela.insert([payload]).select('id');
     if (error) throw error;
-    // Com RLS, um UPDATE bloqueado não gera erro: apenas não altera nenhuma linha.
     if (!data?.length) throw new Error('Nada foi salvo. Seu perfil pode não ter permissão ou o projeto foi removido.');
 
     resetarFormulario();
@@ -812,8 +1060,6 @@ async function salvarProjeto(e) {
 async function editarProjeto(id) {
   if (!pode('editar')) return;
 
-  // Lê da tabela base: a view pode não expor todas as colunas do formulário,
-  // e salvar com campos vazios apagaria dados.
   const { data: p, error } = await consultar(
     supabaseClient.from('projetos_engenharia').select('*').eq('id', id).maybeSingle()
   );
@@ -855,6 +1101,7 @@ function resetarFormulario() {
   $('form-projeto').reset();
   $('form-projeto').querySelectorAll('option[data-extra]').forEach(o => o.remove());
   $('edit-id').value = '';
+  $('f-item').value = proximoItemCodigo();
   $('form-titulo').textContent = 'Cadastrar Novo Projeto';
   $('btn-cancelar-edicao').classList.add('hidden');
   $('btn-salvar').textContent = 'Salvar Projeto';
