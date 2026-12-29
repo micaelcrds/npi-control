@@ -5,74 +5,108 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>NPI Control - Indicador de Novos Produtos</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232563eb'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='12' font-weight='bold' fill='white' text-anchor='middle'%3ENPI%3C/text%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1938'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='11' font-weight='bold' fill='white' text-anchor='middle'%3ENPI%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Barlow', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace']
+          },
+          colors: {
+            navy: {
+              950: '#071126',
+              900: '#0B1938',
+              800: '#13264F',
+              700: '#1D356B'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    .num { font-variant-numeric: tabular-nums; }
+    .kpi-card { position: relative; overflow: hidden; }
+    .kpi-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--accent, #2563eb); }
+    .tab-pill[aria-selected="true"] { background: #0f172a; color: #ffffff; }
+    .tab-pill[aria-selected="false"] { color: #475569; }
+    .tab-pill[aria-selected="false"]:hover { background: #e2e8f0; color: #0f172a; }
+    .side-nav[aria-selected="true"] { background: #2563eb; color: #ffffff; box-shadow: inset 3px 0 0 #60a5fa; }
+    .side-nav[aria-selected="false"] { color: #cbd5e1; }
+    .side-nav[aria-selected="false"]:hover { background: #13264F; color: #ffffff; }
+  </style>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.4/dist/chart.umd.min.js"
           integrity="sha384-QNblkbyxBIEDBeWMlGbRmPym07awAt0w3j/IL6gBfgQ85NJYarUUYonyyUpT8zPS" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
           integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 </head>
-<body class="bg-slate-100 text-slate-800 min-h-screen font-sans antialiased">
+<body class="bg-[#F2F4F8] text-slate-900 min-h-screen font-sans antialiased">
 
   <div class="min-h-screen flex flex-col lg:flex-row">
 
-    <!-- SIDEBAR BLUEPRINT CORPORATIVO -->
-    <aside class="bg-slate-900 text-slate-300 lg:w-64 lg:min-h-screen lg:sticky lg:top-0 lg:h-screen flex flex-col shrink-0 z-30 border-r border-slate-800">
-      <!-- Marca / Logo (logo em cima, NPI Control abaixo para não cortar) -->
-      <div class="px-5 py-5 border-b border-slate-800 space-y-3">
+    <!-- SIDEBAR NAVY (estilo reducao-ciclo) -->
+    <aside class="bg-navy-900 text-slate-200 lg:w-60 lg:min-h-screen lg:sticky lg:top-0 lg:h-screen flex flex-col shrink-0 z-30 border-r border-navy-800">
+      <!-- Marca / Logo -->
+      <div class="px-4 py-4 border-b border-navy-800 space-y-2.5">
         <img src="logo.png" alt="Logo Tutiplast" class="h-8 w-auto max-w-full object-contain bg-white rounded px-2 py-1" onerror="this.style.display='none'" />
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-8 h-8 shrink-0 rounded-lg bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center" aria-hidden="true">NPI</div>
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 shrink-0 rounded bg-blue-600 text-white text-[10px] font-extrabold tracking-wider flex items-center justify-center" aria-hidden="true">NPI</div>
           <div class="min-w-0">
-            <h1 class="text-sm font-bold text-white tracking-tight leading-tight">NPI Control</h1>
-            <p class="text-[11px] text-slate-400">Engenharia - Fase 01</p>
+            <h1 class="text-[13px] font-extrabold text-white tracking-wider uppercase leading-tight">NPI Control</h1>
+            <p class="text-[10px] font-medium text-slate-400 uppercase tracking-widest">Fase 01 - Engenharia</p>
           </div>
         </div>
       </div>
 
       <!-- Navegação vertical -->
-      <nav class="flex-1 px-3 py-4 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible" role="tablist" aria-label="Seções">
+      <nav class="flex-1 px-2.5 py-3 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible" role="tablist" aria-label="Seções">
         <button type="button" role="tab" aria-selected="true" data-tab="dashboard"
-                class="tab-btn flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-blue-600 text-white whitespace-nowrap transition-colors">
+                class="tab-btn side-nav flex items-center gap-2.5 px-3 py-2.5 rounded-md text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13h8V3H3v10zm10 8h8V3h-8v18zM3 21h8v-6H3v6z"/></svg>
-          Dashboard
+          Geral
         </button>
         <button type="button" role="tab" aria-selected="false" data-tab="consolidacao"
-                class="tab-btn flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white whitespace-nowrap transition-colors">
+                class="tab-btn side-nav flex items-center gap-2.5 px-3 py-2.5 rounded-md text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
           Consolidação
         </button>
         <button type="button" role="tab" aria-selected="false" data-tab="projetos"
-                class="tab-btn flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white whitespace-nowrap transition-colors">
+                class="tab-btn side-nav flex items-center gap-2.5 px-3 py-2.5 rounded-md text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
-          Gestão de Projetos
+          Projetos
         </button>
         <button type="button" role="tab" aria-selected="false" data-tab="cadastro"
-                class="tab-btn flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white whitespace-nowrap transition-colors">
+                class="tab-btn side-nav flex items-center gap-2.5 px-3 py-2.5 rounded-md text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
           Novo Projeto
         </button>
       </nav>
 
-      <!-- Rodapé da sidebar (status + usuário) -->
-      <div class="hidden lg:block p-4 border-t border-slate-800 space-y-3">
-        <div class="flex items-center justify-between text-xs text-slate-400">
-          <span>Ano ativo</span>
-          <select class="filtro-ano bg-slate-800 border border-slate-700 text-slate-200 rounded-md px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+      <!-- Rodapé da sidebar (ano, status, usuário) -->
+      <div class="hidden lg:block p-3 border-t border-navy-800 space-y-2.5">
+        <div class="space-y-1">
+          <label class="block text-[10px] font-bold uppercase tracking-widest text-slate-400">Ano ativo</label>
+          <select class="filtro-ano w-full bg-navy-950 border border-navy-700 text-slate-100 rounded px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"></select>
         </div>
 
-        <div class="flex items-center gap-2 text-xs text-slate-300 bg-slate-800/80 border border-slate-700/80 rounded-lg px-3 py-2" id="status-conexao" role="status">
+        <div class="flex items-center gap-2 text-[11px] font-medium text-slate-200 bg-navy-950 border border-navy-800 rounded px-2.5 py-1.5" id="status-conexao" role="status">
           <span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
           <span class="truncate">Aguardando login...</span>
         </div>
 
         <div class="pt-1 flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <p id="info-usuario" class="text-xs font-medium text-white truncate"></p>
-            <span id="badge-perfil" class="hidden inline-block mt-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 ring-1 ring-inset ring-blue-400/30"></span>
+            <p id="info-usuario" class="text-[11px] font-bold text-white truncate"></p>
+            <span id="badge-perfil" class="hidden inline-block mt-0.5 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 ring-1 ring-inset ring-blue-400/30"></span>
           </div>
-          <button type="button" id="btn-sair" class="hidden shrink-0 text-xs font-medium text-slate-400 hover:text-red-400 px-2 py-1 rounded hover:bg-slate-800">
+          <button type="button" id="btn-sair" class="hidden shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-300 hover:text-red-400 px-2 py-1 rounded border border-navy-700 hover:border-red-500/40 hover:bg-navy-950">
             Sair
           </button>
         </div>
@@ -81,162 +115,173 @@
 
     <!-- ÁREA PRINCIPAL -->
     <div class="flex-1 min-w-0 flex flex-col">
-      <!-- Topbar compacta -->
-      <header class="bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4 sticky top-0 z-20">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="w-1.5 h-5 rounded-full bg-blue-600 shrink-0" aria-hidden="true"></span>
-          <h2 id="titulo-pagina" class="text-sm sm:text-base font-semibold text-slate-900 truncate">Dashboard / Indicadores</h2>
+      <!-- Topbar branca compacta -->
+      <header class="bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <div class="flex items-center gap-4 min-w-0">
+          <h2 id="titulo-pagina" class="text-lg font-extrabold text-slate-900 uppercase tracking-tight truncate">Geral</h2>
+          <div class="hidden md:flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span class="text-slate-300">|</span>
+            <span>Indicador de Novos Produtos</span>
+          </div>
         </div>
-        <div class="flex items-center gap-3 text-xs text-slate-500">
-          <span class="hidden sm:inline">Indicador de Novos Produtos (Custo &amp; Prazo)</span>
-          <span class="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-medium tabular-nums">Ano <span class="rotulo-ano"></span></span>
+        <div class="flex items-center gap-2 shrink-0">
+          <label class="flex lg:hidden items-center gap-1.5 text-[11px] font-bold uppercase text-slate-500">Ano
+            <select class="filtro-ano bg-slate-50 border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800"></select>
+          </label>
+          <span class="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-bold uppercase tracking-wider num">Ano <span class="rotulo-ano"></span></span>
         </div>
       </header>
 
-      <main class="flex-1 p-4 sm:p-6 lg:p-8 max-w-screen-2xl w-full mx-auto">
+      <main class="flex-1 p-4 sm:p-5 max-w-screen-2xl w-full mx-auto space-y-5">
 
-        <!-- ABA 1: DASHBOARD -->
-        <section id="tab-dashboard" class="tab-panel space-y-6">
-          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-              <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Projetos Totais</p>
-              <p class="text-3xl font-bold text-slate-900 mt-2 tabular-nums" id="kpi-total">0</p>
-              <div class="flex h-1.5 mt-3 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
-                <div id="kpi-barra-concluido" class="bg-emerald-500" style="width:0"></div>
-                <div id="kpi-barra-andamento" class="bg-blue-500" style="width:0"></div>
-                <div id="kpi-barra-declinado" class="bg-red-400" style="width:0"></div>
+        <!-- ABA 1: DASHBOARD / GERAL -->
+        <section id="tab-dashboard" class="tab-panel space-y-4">
+          <!-- Faixa de KPIs compacta (estilo industrial) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <article class="kpi-card bg-white px-4 py-3.5 rounded-lg border border-slate-200 shadow-sm" style="--accent:#0f172a">
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Projetos Totais</p>
+              <p class="text-2xl font-extrabold text-slate-900 mt-1 num font-mono" id="kpi-total">0</p>
+              <div class="flex h-1 mt-2 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
+                <div id="kpi-barra-concluido" class="bg-emerald-600" style="width:0"></div>
+                <div id="kpi-barra-andamento" class="bg-blue-600" style="width:0"></div>
+                <div id="kpi-barra-declinado" class="bg-rose-600" style="width:0"></div>
               </div>
-              <p class="text-xs text-slate-500 mt-2" id="kpi-status-detalhe">-</p>
+              <p class="text-[11px] text-slate-500 mt-1.5 font-medium" id="kpi-status-detalhe">-</p>
             </article>
 
-            <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-              <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Realização Média (Prazo)</p>
-              <p class="text-3xl font-bold text-blue-600 mt-2 tabular-nums" id="kpi-realizacao">-</p>
-              <div class="h-1.5 mt-3 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
-                <div id="kpi-barra-realizacao" class="h-full bg-blue-500" style="width:0"></div>
+            <article class="kpi-card bg-white px-4 py-3.5 rounded-lg border border-slate-200 shadow-sm" style="--accent:#2563eb">
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Realização Média (Prazo)</p>
+              <p class="text-2xl font-extrabold text-blue-700 mt-1 num font-mono" id="kpi-realizacao">-</p>
+              <div class="h-1 mt-2 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
+                <div id="kpi-barra-realizacao" class="h-full bg-blue-600" style="width:0"></div>
               </div>
-              <p class="text-xs text-slate-500 mt-2">Concluídos com data · vs. mês anterior:</p>
-              <div id="kpi-tendencia" class="flex flex-wrap gap-1 mt-1"></div>
+              <div class="flex items-center justify-between gap-2 mt-1.5">
+                <span class="text-[11px] text-slate-500 font-medium">Concluídos c/ data</span>
+                <div id="kpi-tendencia" class="flex flex-wrap gap-1"></div>
+              </div>
             </article>
 
-            <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-              <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Custo Planejado Total</p>
-              <p class="text-2xl font-bold text-slate-900 mt-2 tabular-nums" id="kpi-plan">R$ 0,00</p>
-              <div class="h-1.5 mt-3 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
-                <div id="kpi-barra-exec" class="h-full bg-blue-500" style="width:0"></div>
+            <article class="kpi-card bg-white px-4 py-3.5 rounded-lg border border-slate-200 shadow-sm" style="--accent:#d97706">
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Custo Planejado Total</p>
+              <p class="text-2xl font-extrabold text-slate-900 mt-1 num font-mono" id="kpi-plan">R$ 0,00</p>
+              <div class="h-1 mt-2 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
+                <div id="kpi-barra-exec" class="h-full bg-amber-500" style="width:0"></div>
               </div>
-              <p class="text-xs text-slate-500 mt-2" id="kpi-exec">Executado: R$ 0,00</p>
+              <p class="text-[11px] text-slate-500 mt-1.5 font-medium" id="kpi-exec">Executado: R$ 0,00</p>
             </article>
 
-            <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-              <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Balanço de Custos</p>
-              <p class="text-2xl font-bold mt-2 tabular-nums" id="kpi-balanco">R$ 0,00</p>
-              <p class="mt-2"><span id="kpi-selo-balanco"></span></p>
-              <p class="text-xs text-slate-500 mt-2">Planejado - Executado (inclui projetos em andamento)</p>
+            <article class="kpi-card bg-white px-4 py-3.5 rounded-lg border border-slate-200 shadow-sm" style="--accent:#059669">
+              <p class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Balanço de Custos</p>
+              <p class="text-2xl font-extrabold mt-1 num font-mono" id="kpi-balanco">R$ 0,00</p>
+              <div class="flex items-center justify-between gap-2 mt-2">
+                <span id="kpi-selo-balanco"></span>
+                <span class="text-[10px] text-slate-400 font-medium uppercase">Plan. - Exec.</span>
+              </div>
             </article>
           </div>
 
-          <div class="flex items-center justify-between gap-3">
-            <h3 class="text-base font-semibold text-slate-900">Indicadores mensais de <span class="rotulo-ano"></span></h3>
-            <label class="flex lg:hidden items-center gap-2 text-sm text-slate-600">Ano
-              <select class="filtro-ano bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
-            </label>
-          </div>
-
-          <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-              <h4 class="text-sm font-semibold text-slate-800 mb-3">Resultados de Prazo (Matriz vs Filial)</h4>
+          <!-- Gráficos -->
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+              <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wider">Resultados de Prazo (Matriz vs Filial)</h3>
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Ano <span class="rotulo-ano"></span></span>
+              </div>
               <div class="h-72 relative">
                 <canvas id="chart-prazo" role="img" aria-label="Gráfico de linhas dos resultados de prazo por mês"></canvas>
-                <p id="chart-prazo-vazio" class="hidden absolute inset-0 flex items-center justify-center text-sm text-slate-400">Sem indicadores para este ano.</p>
+                <p id="chart-prazo-vazio" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-400">Sem indicadores para este ano.</p>
               </div>
             </div>
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-              <h4 class="text-sm font-semibold text-slate-800 mb-3">Resultados de Custos (Matriz vs Filial)</h4>
+
+            <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+              <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wider">Resultados de Custos (Matriz vs Filial)</h3>
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Ano <span class="rotulo-ano"></span></span>
+              </div>
               <div class="h-72 relative">
                 <canvas id="chart-custos" role="img" aria-label="Gráfico de barras dos resultados de custos por mês"></canvas>
-                <p id="chart-custos-vazio" class="hidden absolute inset-0 flex items-center justify-center text-sm text-slate-400">Sem indicadores para este ano.</p>
+                <p id="chart-custos-vazio" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-400">Sem indicadores para este ano.</p>
               </div>
             </div>
           </div>
         </section>
 
         <!-- ABA 2: CONSOLIDAÇÃO -->
-        <section id="tab-consolidacao" class="tab-panel hidden space-y-6">
-          <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-              <h3 class="text-sm font-semibold text-slate-800 mb-1">Tabela Realização</h3>
-              <p class="text-xs text-slate-500 mb-4">Média de realização (%) dos projetos concluídos por unidade (todos os anos)</p>
-              <table class="w-full text-sm text-left">
-                <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+        <section id="tab-consolidacao" class="tab-panel hidden space-y-4">
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm overflow-x-auto">
+              <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wider mb-0.5">Tabela Realização</h3>
+              <p class="text-[11px] text-slate-500 mb-3">Média de realização (%) dos projetos concluídos por unidade (todos os anos)</p>
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-900 text-slate-200 uppercase text-[10px] tracking-wider">
                   <tr>
-                    <th class="px-4 py-2">Unidade</th>
-                    <th class="px-4 py-2 text-center">Concluídos c/ Data</th>
-                    <th class="px-4 py-2 text-right">Média de Realização (%)</th>
+                    <th class="px-3 py-2">Unidade</th>
+                    <th class="px-3 py-2 text-center">Concluídos c/ Data</th>
+                    <th class="px-3 py-2 text-right">Média de Realização (%)</th>
                   </tr>
                 </thead>
                 <tbody id="tabela-realizacao-body" class="divide-y divide-slate-200"></tbody>
               </table>
             </div>
 
-            <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-              <h3 class="text-sm font-semibold text-slate-800 mb-1">Métricas de Realização</h3>
-              <p class="text-xs text-slate-500 mb-4">Regra aplicada por dias de atraso na entrega</p>
-              <table class="w-full text-sm text-left">
-                <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+            <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
+              <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wider mb-0.5">Métricas de Realização</h3>
+              <p class="text-[11px] text-slate-500 mb-3">Regra aplicada por dias de atraso na entrega</p>
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-900 text-slate-200 uppercase text-[10px] tracking-wider">
                   <tr>
-                    <th class="px-4 py-2">Dias de Atraso</th>
-                    <th class="px-4 py-2 text-right">Pontuação (%)</th>
+                    <th class="px-3 py-2">Dias de Atraso</th>
+                    <th class="px-3 py-2 text-right">Pontuação (%)</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200">
-                  <tr><td class="px-4 py-2">&le; 0 dias (no prazo ou adiantado)</td><td class="px-4 py-2 text-right font-semibold text-emerald-600">100%</td></tr>
-                  <tr><td class="px-4 py-2">1 a 10 dias</td><td class="px-4 py-2 text-right font-semibold">80%</td></tr>
-                  <tr><td class="px-4 py-2">11 a 20 dias</td><td class="px-4 py-2 text-right font-semibold">60%</td></tr>
-                  <tr><td class="px-4 py-2">21 a 30 dias</td><td class="px-4 py-2 text-right font-semibold">40%</td></tr>
-                  <tr><td class="px-4 py-2">&gt; 30 dias (mínimo)</td><td class="px-4 py-2 text-right font-semibold text-red-600">30%</td></tr>
+                  <tr><td class="px-3 py-2">&le; 0 dias (no prazo ou adiantado)</td><td class="px-3 py-2 text-right font-bold font-mono text-emerald-700">100%</td></tr>
+                  <tr><td class="px-3 py-2">1 a 10 dias</td><td class="px-3 py-2 text-right font-bold font-mono">80%</td></tr>
+                  <tr><td class="px-3 py-2">11 a 20 dias</td><td class="px-3 py-2 text-right font-bold font-mono">60%</td></tr>
+                  <tr><td class="px-3 py-2">21 a 30 dias</td><td class="px-3 py-2 text-right font-bold font-mono">40%</td></tr>
+                  <tr><td class="px-3 py-2">&gt; 30 dias (mínimo)</td><td class="px-3 py-2 text-right font-bold font-mono text-rose-700">30%</td></tr>
                 </tbody>
               </table>
             </div>
           </div>
 
-          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-            <h3 class="text-sm font-semibold text-slate-800 mb-1">Tabela Custos (por Responsável e Unidade)</h3>
-            <p class="text-xs text-slate-500 mb-4">Concluídos e declinados (todos os anos). Desvio = (Executado - Programado) ÷ Programado: positivo indica estouro.</p>
-            <table class="w-full text-sm text-left">
-              <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+          <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm overflow-x-auto">
+            <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wider mb-0.5">Tabela Custos (por Responsável e Unidade)</h3>
+            <p class="text-[11px] text-slate-500 mb-3">Concluídos e declinados (todos os anos). Desvio = (Executado - Programado) ÷ Programado: positivo indica estouro.</p>
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-900 text-slate-200 uppercase text-[10px] tracking-wider">
                 <tr>
-                  <th class="px-4 py-2">Responsável / Unidade</th>
-                  <th class="px-4 py-2 text-right">Exec. (Concluído)</th>
-                  <th class="px-4 py-2 text-right">Exec. (Declinado)</th>
-                  <th class="px-4 py-2 text-right">Soma Exec.</th>
-                  <th class="px-4 py-2 text-right">Prog. (Concluído)</th>
-                  <th class="px-4 py-2 text-right">Prog. (Declinado)</th>
-                  <th class="px-4 py-2 text-right">Soma Prog.</th>
-                  <th class="px-4 py-2 text-right">Desvio (%)</th>
+                  <th class="px-3 py-2">Responsável / Unidade</th>
+                  <th class="px-3 py-2 text-right">Exec. (Concl.)</th>
+                  <th class="px-3 py-2 text-right">Exec. (Decl.)</th>
+                  <th class="px-3 py-2 text-right">Soma Exec.</th>
+                  <th class="px-3 py-2 text-right">Prog. (Concl.)</th>
+                  <th class="px-3 py-2 text-right">Prog. (Decl.)</th>
+                  <th class="px-3 py-2 text-right">Soma Prog.</th>
+                  <th class="px-3 py-2 text-right">Desvio (%)</th>
                 </tr>
               </thead>
               <tbody id="tabela-custos-body" class="divide-y divide-slate-200"></tbody>
             </table>
           </div>
 
-          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-            <div class="flex items-start justify-between gap-3 mb-4">
+          <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm overflow-x-auto">
+            <div class="flex items-start justify-between gap-3 mb-3">
               <div>
-                <h3 class="text-sm font-semibold text-slate-800 mb-1">Soma de Custos (Concluídos por Mês) - <span class="rotulo-ano"></span></h3>
-                <p class="text-xs text-slate-500">Custos de implantação executados conforme o mês de entrega executada</p>
+                <h3 class="text-xs font-extrabold text-slate-800 uppercase tracking-wider mb-0.5">Soma de Custos (Concluídos por Mês) - <span class="rotulo-ano"></span></h3>
+                <p class="text-[11px] text-slate-500">Custos de implantação executados conforme o mês de entrega executada</p>
               </div>
-              <label class="flex items-center gap-2 text-sm text-slate-600">Ano
-                <select class="filtro-ano bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600">Ano
+                <select class="filtro-ano bg-slate-50 border border-slate-300 rounded px-2.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"></select>
               </label>
             </div>
-            <table class="w-full text-sm text-left">
-              <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-900 text-slate-200 uppercase text-[10px] tracking-wider">
                 <tr>
-                  <th class="px-4 py-2">Mês</th>
-                  <th class="px-4 py-2 text-right">Matriz</th>
-                  <th class="px-4 py-2 text-right">Filial</th>
-                  <th class="px-4 py-2 text-right">Total Geral</th>
+                  <th class="px-3 py-2">Mês</th>
+                  <th class="px-3 py-2 text-right">Matriz</th>
+                  <th class="px-3 py-2 text-right">Filial</th>
+                  <th class="px-3 py-2 text-right">Total Geral</th>
                 </tr>
               </thead>
               <tbody id="tabela-soma-custos-body" class="divide-y divide-slate-200"></tbody>
@@ -245,68 +290,68 @@
         </section>
 
         <!-- ABA 3: GESTÃO DE PROJETOS -->
-        <section id="tab-projetos" class="tab-panel hidden space-y-4">
-          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+        <section id="tab-projetos" class="tab-panel hidden space-y-3">
+          <div class="bg-white p-3.5 rounded-lg border border-slate-200 shadow-sm space-y-2.5">
             <!-- Linha 1: filtros -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-              <input type="search" id="filtro-busca" aria-label="Buscar" placeholder="Buscar projeto, cliente, molde..." class="lg:col-span-2 border border-slate-300 rounded-lg px-3 py-2 text-sm w-full focus:outline-none focus:ring-2 focus:ring-blue-500" />
-              <select id="filtro-unidade" aria-label="Unidade" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+              <input type="search" id="filtro-busca" aria-label="Buscar" placeholder="Buscar projeto, cliente, molde..." class="lg:col-span-2 border border-slate-300 rounded px-3 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-blue-600" />
+              <select id="filtro-unidade" aria-label="Unidade" class="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-600">
                 <option value="">Todas Unidades</option>
                 <option value="MATRIZ">MATRIZ</option>
                 <option value="FILIAL">FILIAL</option>
               </select>
-              <select id="filtro-status" aria-label="Status" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <select id="filtro-status" aria-label="Status" class="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-600">
                 <option value="">Todos Status</option>
                 <option value="EM ANDAMENTO">EM ANDAMENTO</option>
                 <option value="CONCLUIDO">CONCLUIDO</option>
                 <option value="DECLINADO">DECLINADO</option>
               </select>
-              <select id="filtro-responsavel" aria-label="Responsável" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <select id="filtro-responsavel" aria-label="Responsável" class="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-600">
                 <option value="">Todos Responsáveis</option>
               </select>
-              <div class="flex items-center gap-1.5 text-xs text-slate-500">
-                <input type="date" id="filtro-data-inicio" aria-label="Entrega inicial" title="Entrega planejada a partir de" class="bg-white border border-slate-300 rounded-lg px-2 py-2 text-xs text-slate-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <div class="flex items-center gap-1 text-[11px] text-slate-500">
+                <input type="date" id="filtro-data-inicio" aria-label="Entrega inicial" title="Entrega planejada a partir de" class="bg-white border border-slate-300 rounded px-1.5 py-1.5 text-[11px] text-slate-700 w-full focus:outline-none focus:ring-1 focus:ring-blue-600" />
                 <span>a</span>
-                <input type="date" id="filtro-data-fim" aria-label="Entrega final" title="Entrega planejada até" class="bg-white border border-slate-300 rounded-lg px-2 py-2 text-xs text-slate-700 w-full focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <input type="date" id="filtro-data-fim" aria-label="Entrega final" title="Entrega planejada até" class="bg-white border border-slate-300 rounded px-1.5 py-1.5 text-[11px] text-slate-700 w-full focus:outline-none focus:ring-1 focus:ring-blue-600" />
               </div>
             </div>
 
             <!-- Linha 2: contagem + botões -->
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-              <div class="flex items-center gap-3 text-xs text-slate-500">
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div class="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <span id="contagem-filtro" aria-live="polite"></span>
-                <button type="button" id="btn-limpar-filtros" class="hidden font-medium text-blue-600 hover:underline">Limpar filtros</button>
+                <button type="button" id="btn-limpar-filtros" class="hidden font-bold text-blue-600 hover:underline">Limpar filtros</button>
               </div>
               <div class="flex flex-wrap gap-2">
-                <button type="button" id="btn-recarregar" class="text-sm bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-1.5 rounded-lg font-medium disabled:opacity-50">
+                <button type="button" id="btn-recarregar" class="text-[11px] uppercase tracking-wider bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-1.5 rounded font-bold disabled:opacity-50">
                   Atualizar Lista
                 </button>
-                <button type="button" id="btn-exportar-csv" disabled class="text-sm bg-white border border-blue-600 text-blue-700 hover:bg-blue-50 px-3 py-1.5 rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed">
-                  Exportar CSV
+                <button type="button" id="btn-exportar-csv" disabled class="text-[11px] uppercase tracking-wider bg-white border border-blue-600 text-blue-700 hover:bg-blue-50 px-3 py-1.5 rounded font-bold disabled:opacity-50 disabled:cursor-not-allowed">
+                  CSV
                 </button>
-                <button type="button" id="btn-exportar-excel" disabled class="text-sm bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed">
-                  Exportar Excel
+                <button type="button" id="btn-exportar-excel" disabled class="text-[11px] uppercase tracking-wider bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded font-bold disabled:opacity-50 disabled:cursor-not-allowed">
+                  Excel (.xlsx)
                 </button>
               </div>
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+          <div class="bg-white rounded-lg border border-slate-200 shadow-sm overflow-x-auto">
             <table class="w-full text-xs text-left">
-              <thead id="tabela-projetos-head" class="bg-slate-900 text-slate-200 uppercase text-[11px] whitespace-nowrap select-none">
+              <thead id="tabela-projetos-head" class="bg-navy-900 text-slate-200 uppercase text-[10px] tracking-wider whitespace-nowrap select-none">
                 <tr>
-                  <th data-sort="item_codigo" class="px-2.5 py-3 cursor-pointer hover:bg-slate-800">Item <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="unidade" class="px-2.5 py-3 cursor-pointer hover:bg-slate-800">Unid. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="status" class="px-2.5 py-3 cursor-pointer hover:bg-slate-800">Status <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="cliente" class="px-2.5 py-3 cursor-pointer hover:bg-slate-800">Cliente <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="nome_projeto" class="px-2.5 py-3 cursor-pointer hover:bg-slate-800">Projeto / Molde <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="responsavel_npi" class="px-2.5 py-3 cursor-pointer hover:bg-slate-800">Resp. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="custo_planejado" class="px-2.5 py-3 text-right cursor-pointer hover:bg-slate-800">Planejado <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="custo_executado" class="px-2.5 py-3 text-right cursor-pointer hover:bg-slate-800">Executado <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="balanco" class="px-2.5 py-3 text-right cursor-pointer hover:bg-slate-800">Balanço <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="entrega_planejada" class="px-2.5 py-3 text-center cursor-pointer hover:bg-slate-800">Entrega <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th data-sort="realizacao_pct" class="px-2.5 py-3 text-center cursor-pointer hover:bg-slate-800" title="Realização de prazo">Realiz. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
-                  <th class="px-2.5 py-3 text-center">Ações</th>
+                  <th data-sort="item_codigo" class="px-2.5 py-2.5 cursor-pointer hover:bg-navy-800">Item <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="unidade" class="px-2.5 py-2.5 cursor-pointer hover:bg-navy-800">Unid. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="status" class="px-2.5 py-2.5 cursor-pointer hover:bg-navy-800">Status <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="cliente" class="px-2.5 py-2.5 cursor-pointer hover:bg-navy-800">Cliente <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="nome_projeto" class="px-2.5 py-2.5 cursor-pointer hover:bg-navy-800">Projeto / Molde <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="responsavel_npi" class="px-2.5 py-2.5 cursor-pointer hover:bg-navy-800">Resp. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="custo_planejado" class="px-2.5 py-2.5 text-right cursor-pointer hover:bg-navy-800">Planejado <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="custo_executado" class="px-2.5 py-2.5 text-right cursor-pointer hover:bg-navy-800">Executado <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="balanco" class="px-2.5 py-2.5 text-right cursor-pointer hover:bg-navy-800">Balanço <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="entrega_planejada" class="px-2.5 py-2.5 text-center cursor-pointer hover:bg-navy-800">Entrega <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th data-sort="realizacao_pct" class="px-2.5 py-2.5 text-center cursor-pointer hover:bg-navy-800" title="Realização de prazo">Realiz. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+                  <th class="px-2.5 py-2.5 text-center">Ações</th>
                 </tr>
               </thead>
               <tbody id="tabela-projetos-body" class="divide-y divide-slate-200">
@@ -318,22 +363,22 @@
 
         <!-- ABA 4: CADASTRO / EDIÇÃO -->
         <section id="tab-cadastro" class="tab-panel hidden">
-          <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm max-w-4xl mx-auto">
-            <div class="flex items-center justify-between gap-3 mb-6">
-              <h3 class="text-lg font-bold text-slate-900" id="form-titulo">Cadastrar Novo Projeto</h3>
-              <button type="button" id="btn-cancelar-edicao" class="hidden text-xs text-slate-500 hover:text-slate-800 underline">
+          <div class="bg-white p-5 rounded-lg border border-slate-200 shadow-sm max-w-4xl mx-auto">
+            <div class="flex items-center justify-between gap-3 mb-5 pb-3 border-b border-slate-100">
+              <h3 class="text-base font-extrabold text-slate-900 uppercase tracking-tight" id="form-titulo">Cadastrar Novo Projeto</h3>
+              <button type="button" id="btn-cancelar-edicao" class="hidden text-xs font-semibold text-slate-500 hover:text-slate-900 underline">
                 Cancelar edição e criar novo
               </button>
             </div>
 
-            <form id="form-projeto" class="space-y-6 [&_input]:w-full [&_input]:border [&_input]:border-slate-300 [&_input]:rounded-lg [&_input]:px-3 [&_input]:py-2 [&_input]:text-sm [&_select]:w-full [&_select]:bg-white [&_select]:border [&_select]:border-slate-300 [&_select]:rounded-lg [&_select]:px-3 [&_select]:py-2 [&_select]:text-sm [&_label]:block [&_label]:text-xs [&_label]:font-medium [&_label]:text-slate-600 [&_label]:mb-1">
+            <form id="form-projeto" class="space-y-5 [&_input]:w-full [&_input]:border [&_input]:border-slate-300 [&_input]:rounded [&_input]:px-3 [&_input]:py-2 [&_input]:text-sm [&_select]:w-full [&_select]:bg-white [&_select]:border [&_select]:border-slate-300 [&_select]:rounded [&_select]:px-3 [&_select]:py-2 [&_select]:text-sm [&_label]:block [&_label]:text-[11px] [&_label]:font-bold [&_label]:uppercase [&_label]:tracking-wider [&_label]:text-slate-600 [&_label]:mb-1">
               <input type="hidden" id="edit-id" />
 
               <fieldset class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <legend class="text-sm font-semibold text-slate-800 mb-3">Identificação</legend>
+                <legend class="text-xs font-extrabold uppercase tracking-wider text-navy-900 mb-3">Identificação</legend>
                 <div>
-                  <label for="f-item">Item / Código (Automático)</label>
-                  <input type="number" id="f-item" readonly class="bg-slate-100 text-slate-500 cursor-not-allowed" title="Gerado automaticamente pelo sistema" />
+                  <label for="f-item">Item / Código (Auto)</label>
+                  <input type="number" id="f-item" readonly class="bg-slate-100 text-slate-500 font-mono cursor-not-allowed" title="Gerado automaticamente pelo sistema" />
                 </div>
                 <div>
                   <label for="f-unidade">Unidade *</label>
@@ -372,31 +417,31 @@
                 </div>
                 <div>
                   <label for="f-nnp">NNP</label>
-                  <input type="text" id="f-nnp" maxlength="40" class="uppercase" placeholder="Ex: 065-25" />
+                  <input type="text" id="f-nnp" maxlength="40" class="uppercase font-mono" placeholder="Ex: 065-25" />
                 </div>
                 <div class="md:col-span-3">
                   <label for="f-molde">Molde(s) / Produto(s)</label>
-                  <input type="text" id="f-molde" maxlength="200" class="uppercase" placeholder="Ex: 110271" />
+                  <input type="text" id="f-molde" maxlength="200" class="uppercase font-mono" placeholder="Ex: 110271" />
                 </div>
               </fieldset>
 
-              <fieldset class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <legend class="text-sm font-semibold text-slate-800 mb-3">Custos</legend>
+              <fieldset class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                <legend class="text-xs font-extrabold uppercase tracking-wider text-navy-900 mb-3">Custos</legend>
                 <div>
                   <label for="f-custo-plan">Custo Planejado (R$)</label>
-                  <input type="number" step="0.01" min="0" id="f-custo-plan" value="0" inputmode="decimal" />
+                  <input type="number" step="0.01" min="0" id="f-custo-plan" value="0" inputmode="decimal" class="font-mono" />
                 </div>
                 <div>
                   <label for="f-custo-exec">Custo Executado (R$)</label>
-                  <input type="number" step="0.01" min="0" id="f-custo-exec" value="0" inputmode="decimal" />
+                  <input type="number" step="0.01" min="0" id="f-custo-exec" value="0" inputmode="decimal" class="font-mono" />
                 </div>
                 <div id="previa-custo" class="md:col-span-2" aria-live="polite">
-                  <p id="previa-balanco" class="text-sm font-semibold"></p>
+                  <p id="previa-balanco" class="text-sm font-bold"></p>
                 </div>
               </fieldset>
 
-              <fieldset class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <legend class="text-sm font-semibold text-slate-800 mb-3">Cronograma</legend>
+              <fieldset class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-100">
+                <legend class="text-xs font-extrabold uppercase tracking-wider text-navy-900 mb-3">Cronograma</legend>
                 <div>
                   <label for="f-dt-emissao">Emissão do Cronograma</label>
                   <input type="date" id="f-dt-emissao" />
@@ -423,7 +468,7 @@
                   <label for="f-nota-input">Notas / Observações</label>
                   <div class="flex gap-2">
                     <input type="text" id="f-nota-input" maxlength="500" placeholder="Motivo de atraso, observações gerais..." class="bg-white" />
-                    <button type="button" id="btn-add-nota" class="shrink-0 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium px-4 py-2 rounded-lg">
+                    <button type="button" id="btn-add-nota" class="shrink-0 bg-navy-900 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded">
                       Adicionar
                     </button>
                   </div>
@@ -431,23 +476,23 @@
                 </div>
               </fieldset>
 
-              <fieldset class="space-y-4">
-                <legend class="text-sm font-semibold text-slate-800">Anexos (Documentos, Imagens e Links)</legend>
+              <fieldset class="space-y-3 pt-2 border-t border-slate-100">
+                <legend class="text-xs font-extrabold uppercase tracking-wider text-navy-900">Anexos (Documentos, Imagens e Links)</legend>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div class="border border-dashed border-slate-300 rounded-lg p-3 bg-slate-50">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div class="border border-dashed border-slate-300 rounded p-3 bg-slate-50">
                     <label for="f-anexo-arquivo">Enviar arquivo ou imagem</label>
                     <input type="file" id="f-anexo-arquivo" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" class="bg-white" />
-                    <p class="text-[11px] text-slate-400 mt-1">PDF, Excel, Word, PowerPoint ou imagens (máx. ~10 MB por arquivo)</p>
+                    <p class="text-[11px] text-slate-400 mt-1">PDF, Excel, Word, PowerPoint ou imagens (máx. ~10 MB)</p>
                   </div>
 
-                  <div class="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2">
+                  <div class="border border-slate-200 rounded p-3 bg-slate-50 space-y-2">
                     <label for="f-anexo-link">Adicionar link externo</label>
                     <div class="flex gap-2">
                       <input type="url" id="f-anexo-link" placeholder="https://..." class="bg-white" />
-                      <input type="text" id="f-anexo-link-titulo" placeholder="Título (opcional)" class="bg-white max-w-[10rem]" />
-                      <button type="button" id="btn-add-link" class="shrink-0 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium px-3 py-2 rounded-lg">
-                        Adicionar
+                      <input type="text" id="f-anexo-link-titulo" placeholder="Título" class="bg-white max-w-[9rem]" />
+                      <button type="button" id="btn-add-link" class="shrink-0 bg-navy-900 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider px-3 py-2 rounded">
+                        Add
                       </button>
                     </div>
                   </div>
@@ -456,11 +501,11 @@
                 <ul id="lista-anexos" class="space-y-2"></ul>
               </fieldset>
 
-              <div class="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
-                <button type="submit" id="btn-salvar" class="bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm px-6 py-2.5 rounded-lg disabled:opacity-50">
+              <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4">
+                <button type="submit" id="btn-salvar" class="bg-blue-600 hover:bg-blue-700 text-white font-bold uppercase tracking-wider text-xs px-6 py-2.5 rounded disabled:opacity-50">
                   Salvar Projeto
                 </button>
-                <span id="form-feedback" class="text-sm" role="status"></span>
+                <span id="form-feedback" class="text-sm font-medium" role="status"></span>
               </div>
             </form>
           </div>
@@ -470,26 +515,26 @@
   </div>
 
   <!-- Modal de Login -->
-  <div id="modal-login" class="fixed inset-0 bg-slate-900/75 backdrop-blur-md z-50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-sm p-6 space-y-4">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-slate-900 text-white text-xs font-bold flex items-center justify-center">NPI</div>
+  <div id="modal-login" class="fixed inset-0 bg-navy-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg border border-slate-200 shadow-2xl w-full max-w-sm p-6 space-y-4">
+      <div class="flex items-center gap-3 pb-3 border-b border-slate-100">
+        <div class="w-9 h-9 rounded bg-navy-900 text-white text-xs font-extrabold flex items-center justify-center">NPI</div>
         <div>
-          <h2 class="text-lg font-bold text-slate-900 leading-tight">Acesso - NPI Control</h2>
-          <p class="text-xs text-slate-500">Entre com sua conta para acessar os indicadores</p>
+          <h2 class="text-base font-extrabold text-slate-900 uppercase tracking-tight leading-tight">NPI Control</h2>
+          <p class="text-[11px] text-slate-500">Entre com sua conta para acessar o painel</p>
         </div>
       </div>
       <form id="form-login" class="space-y-3">
         <div>
-          <label for="login-email" class="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
-          <input type="email" id="login-email" required autocomplete="username" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <label for="login-email" class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">E-mail</label>
+          <input type="email" id="login-email" required autocomplete="username" class="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
         </div>
         <div>
-          <label for="login-senha" class="block text-xs font-medium text-slate-600 mb-1">Senha</label>
-          <input type="password" id="login-senha" required autocomplete="current-password" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <label for="login-senha" class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">Senha</label>
+          <input type="password" id="login-senha" required autocomplete="current-password" class="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
         </div>
         <p id="login-feedback" class="text-xs" role="status"></p>
-        <button type="submit" id="btn-entrar" class="w-full bg-slate-900 hover:bg-blue-700 text-white font-medium text-sm py-2.5 rounded-lg disabled:opacity-50 transition-colors">
+        <button type="submit" id="btn-entrar" class="w-full bg-navy-900 hover:bg-blue-700 text-white font-bold uppercase tracking-wider text-xs py-2.5 rounded disabled:opacity-50 transition-colors">
           Entrar
         </button>
       </form>
@@ -497,13 +542,13 @@
   </div>
 
   <!-- Modal de confirmação -->
-  <dialog id="modal-confirmacao" class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl p-0 shadow-xl backdrop:bg-slate-900/60" aria-labelledby="confirmacao-titulo" aria-describedby="confirmacao-mensagem">
+  <dialog id="modal-confirmacao" class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-lg p-0 shadow-xl backdrop:bg-navy-950/60" aria-labelledby="confirmacao-titulo" aria-describedby="confirmacao-mensagem">
     <form method="dialog" class="p-6">
-      <h2 id="confirmacao-titulo" class="text-lg font-bold text-slate-900"></h2>
+      <h2 id="confirmacao-titulo" class="text-base font-extrabold uppercase text-slate-900"></h2>
       <p id="confirmacao-mensagem" class="text-sm text-slate-600 mt-2 break-words"></p>
       <div class="flex justify-end gap-2 mt-6">
-        <button value="cancelar" autofocus class="text-sm font-medium px-4 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Cancelar</button>
-        <button value="ok" id="confirmacao-ok" class="text-sm font-medium px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white"></button>
+        <button value="cancelar" autofocus class="text-xs font-bold uppercase px-4 py-2 rounded border border-slate-300 hover:bg-slate-50">Cancelar</button>
+        <button value="ok" id="confirmacao-ok" class="text-xs font-bold uppercase px-4 py-2 rounded bg-rose-600 hover:bg-rose-700 text-white"></button>
       </div>
     </form>
   </dialog>
