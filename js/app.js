@@ -850,7 +850,7 @@ function linhaProjeto(p) {
       atraso > 0 && el('div', { classe: 'text-xs font-medium text-red-600', texto: `${atraso} d em atraso` })
     ]),
     td('text-center', badgeRealizacao(p.realizacao_pct)),
-    td('text-center whitespace-nowrap sticky right-0 bg-white group-hover:bg-slate-50 border-l border-slate-100', [
+    td('text-center whitespace-nowrap', [
       pode('editar') && botao('editar', 'Editar', 'text-blue-700 hover:bg-blue-50'),
       pode('excluir') && botao('excluir', 'Excluir', 'text-red-600 hover:bg-red-50')
     ])
