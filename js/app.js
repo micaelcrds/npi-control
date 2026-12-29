@@ -247,6 +247,7 @@ async function enviarArquivosAnexo(e) {
   const arquivos = [...(e.target.files || [])];
   if (!arquivos.length) return;
 
+  let enviados = 0;
   for (const arq of arquivos) {
     const nomeLimpo = arq.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const caminho = `${Date.now()}-${nomeLimpo}`;
@@ -258,10 +259,13 @@ async function enviarArquivosAnexo(e) {
     const { data } = supabaseClient.storage.from('npi-anexos').getPublicUrl(caminho);
     const tipo = arq.type.startsWith('image/') ? 'imagem' : 'arquivo';
     anexosAtuais.push({ tipo, nome: arq.name, url: data.publicUrl, caminho });
+    enviados++;
   }
   e.target.value = '';
   renderizarAnexos();
-  mostrarToast('Anexo(s) carregado(s). Clique em Salvar/Atualizar Projeto para confirmar.', 'sucesso');
+  if (enviados > 0) {
+    mostrarToast(`${enviados} anexo(s) carregado(s). Clique em Salvar/Atualizar Projeto para confirmar.`, 'sucesso');
+  }
 }
 
 /* ------------------------------------------------------------------ */
