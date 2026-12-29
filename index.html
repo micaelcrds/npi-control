@@ -293,26 +293,32 @@
         <section id="tab-projetos" class="tab-panel hidden space-y-3">
           <div class="bg-white p-3.5 rounded-lg border border-slate-200 shadow-sm space-y-2.5">
             <!-- Linha 1: filtros -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
-              <input type="search" id="filtro-busca" aria-label="Buscar" placeholder="Buscar projeto, cliente, molde..." class="lg:col-span-2 border border-slate-300 rounded px-3 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-blue-600" />
-              <select id="filtro-unidade" aria-label="Unidade" class="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-600">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 xl:grid-cols-12 gap-2">
+              <input type="search" id="filtro-busca" aria-label="Buscar" placeholder="Buscar projeto, cliente, molde..."
+                     class="sm:col-span-2 lg:col-span-3 xl:col-span-3 border border-slate-300 rounded px-3 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-blue-600" />
+              <select id="filtro-unidade" aria-label="Unidade"
+                      class="lg:col-span-1 xl:col-span-2 bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium w-full focus:outline-none focus:ring-1 focus:ring-blue-600">
                 <option value="">Todas Unidades</option>
                 <option value="MATRIZ">MATRIZ</option>
                 <option value="FILIAL">FILIAL</option>
               </select>
-              <select id="filtro-status" aria-label="Status" class="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-600">
+              <select id="filtro-status" aria-label="Status"
+                      class="lg:col-span-1 xl:col-span-2 bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium w-full focus:outline-none focus:ring-1 focus:ring-blue-600">
                 <option value="">Todos Status</option>
                 <option value="EM ANDAMENTO">EM ANDAMENTO</option>
                 <option value="CONCLUIDO">CONCLUIDO</option>
                 <option value="DECLINADO">DECLINADO</option>
               </select>
-              <select id="filtro-responsavel" aria-label="Responsável" class="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-blue-600">
+              <select id="filtro-responsavel" aria-label="Responsável"
+                      class="lg:col-span-1 xl:col-span-2 bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs font-medium w-full focus:outline-none focus:ring-1 focus:ring-blue-600">
                 <option value="">Todos Responsáveis</option>
               </select>
-              <div class="flex items-center gap-1 text-[11px] text-slate-500">
-                <input type="date" id="filtro-data-inicio" aria-label="Entrega inicial" title="Entrega planejada a partir de" class="bg-white border border-slate-300 rounded px-1.5 py-1.5 text-[11px] text-slate-700 w-full focus:outline-none focus:ring-1 focus:ring-blue-600" />
-                <span>a</span>
-                <input type="date" id="filtro-data-fim" aria-label="Entrega final" title="Entrega planejada até" class="bg-white border border-slate-300 rounded px-1.5 py-1.5 text-[11px] text-slate-700 w-full focus:outline-none focus:ring-1 focus:ring-blue-600" />
+              <div class="sm:col-span-2 lg:col-span-6 xl:col-span-3 flex items-center gap-1.5 text-[11px] text-slate-500 min-w-0">
+                <input type="date" id="filtro-data-inicio" aria-label="Entrega inicial" title="Entrega planejada a partir de"
+                       class="flex-1 min-w-0 bg-white border border-slate-300 rounded px-2 py-1.5 text-[11px] text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-600" />
+                <span class="shrink-0">a</span>
+                <input type="date" id="filtro-data-fim" aria-label="Entrega final" title="Entrega planejada até"
+                       class="flex-1 min-w-0 bg-white border border-slate-300 rounded px-2 py-1.5 text-[11px] text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-600" />
               </div>
             </div>
 
