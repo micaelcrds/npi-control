@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <title>NPI Control — Indicador de Novos Produtos</title>
+  <title>NPI Control - Indicador de Novos Produtos</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232563eb'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='12' font-weight='bold' fill='white' text-anchor='middle'%3ENPI%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Versões fixas com verificação de integridade. Ao atualizar a versão, atualize o hash. -->
@@ -24,7 +24,7 @@
         <div class="w-9 h-9 shrink-0 rounded-lg bg-blue-600 text-white text-xs font-bold flex items-center justify-center" aria-hidden="true">NPI</div>
         <div class="min-w-0">
           <h1 class="text-lg font-bold text-slate-900 tracking-tight leading-tight">NPI Control</h1>
-          <p class="text-xs text-slate-500 truncate">Indicador de Novos Produtos — Fase 01 (Custo &amp; Prazo)</p>
+          <p class="text-xs text-slate-500 truncate">Indicador de Novos Produtos - Fase 01 (Custo &amp; Prazo)</p>
         </div>
       </div>
       <div class="flex items-center gap-3 shrink-0">
@@ -72,12 +72,12 @@
             <div id="kpi-barra-andamento" class="bg-blue-500" style="width:0"></div>
             <div id="kpi-barra-declinado" class="bg-red-400" style="width:0"></div>
           </div>
-          <p class="text-xs text-slate-500 mt-2" id="kpi-status-detalhe">—</p>
+          <p class="text-xs text-slate-500 mt-2" id="kpi-status-detalhe">-</p>
         </article>
 
         <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Realização Média (Prazo)</p>
-          <p class="text-3xl font-bold text-blue-600 mt-2 tabular-nums" id="kpi-realizacao">—</p>
+          <p class="text-3xl font-bold text-blue-600 mt-2 tabular-nums" id="kpi-realizacao">-</p>
           <div class="h-1.5 mt-3 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
             <div id="kpi-barra-realizacao" class="h-full bg-blue-500" style="width:0"></div>
           </div>
@@ -98,7 +98,7 @@
           <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Balanço de Custos</p>
           <p class="text-2xl font-bold mt-2 tabular-nums" id="kpi-balanco">R$ 0,00</p>
           <p class="mt-2"><span id="kpi-selo-balanco"></span></p>
-          <p class="text-xs text-slate-500 mt-2">Planejado − Executado (inclui projetos em andamento)</p>
+          <p class="text-xs text-slate-500 mt-2">Planejado - Executado (inclui projetos em andamento)</p>
         </article>
       </div>
 
@@ -168,7 +168,7 @@
 
       <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
         <h2 class="text-sm font-semibold text-slate-800 mb-1">Tabela Custos (por Responsável e Unidade)</h2>
-        <p class="text-xs text-slate-500 mb-4">Concluídos e declinados (todos os anos). Desvio = (Executado − Programado) ÷ Programado: positivo indica estouro.</p>
+        <p class="text-xs text-slate-500 mb-4">Concluídos e declinados (todos os anos). Desvio = (Executado - Programado) ÷ Programado: positivo indica estouro.</p>
         <table class="w-full text-sm text-left">
           <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
             <tr>
@@ -189,7 +189,7 @@
       <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
         <div class="flex items-start justify-between gap-3 mb-4">
           <div>
-            <h2 class="text-sm font-semibold text-slate-800 mb-1">Soma de Custos (Concluídos por Mês) — <span class="rotulo-ano"></span></h2>
+            <h2 class="text-sm font-semibold text-slate-800 mb-1">Soma de Custos (Concluídos por Mês) - <span class="rotulo-ano"></span></h2>
             <p class="text-xs text-slate-500">Custos de implantação executados conforme o mês de entrega executada</p>
           </div>
           <label class="flex items-center gap-2 text-sm text-slate-600">Ano
@@ -382,9 +382,16 @@
               <input type="date" id="f-dt-e-exec" />
             </div>
             <p id="previa-prazo" class="self-end text-xs text-slate-500 pb-2" aria-live="polite"></p>
-            <div class="md:col-span-3">
-              <label for="f-notas">Notas / Observações</label>
-              <input type="text" id="f-notas" maxlength="1000" placeholder="Motivo de atraso, observações gerais..." />
+
+            <div class="md:col-span-3 space-y-2">
+              <label for="f-nota-input">Notas / Observações</label>
+              <div class="flex gap-2">
+                <input type="text" id="f-nota-input" maxlength="500" placeholder="Motivo de atraso, observações gerais..." class="bg-white" />
+                <button type="button" id="btn-add-nota" class="shrink-0 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-lg">
+                  Adicionar
+                </button>
+              </div>
+              <ul id="lista-notas" class="space-y-1.5"></ul>
             </div>
           </fieldset>
 
@@ -428,10 +435,10 @@
   <div id="modal-login" class="fixed inset-0 bg-slate-900/70 backdrop-blur-md z-50 flex items-center justify-center p-4">
     <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-sm p-6 space-y-4">
       <div>
-        <h2 class="text-lg font-bold text-slate-900">Acesso — NPI Control</h2>
+        <h2 class="text-lg font-bold text-slate-900">Acesso - NPI Control</h2>
         <p class="text-xs text-slate-500">Entre com sua conta para acessar os indicadores</p>
       </div>
-      <form id="form-login" method="post" class="space-y-3">
+      <form id="form-login" class="space-y-3">
         <div>
           <label for="login-email" class="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
           <input type="email" id="login-email" required autocomplete="username" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
