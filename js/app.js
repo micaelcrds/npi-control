@@ -1,5 +1,5 @@
 // js/app.js
-// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, anexos e formulário.
+// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos e formulário.
 // Nenhum dado vindo do banco é inserido via innerHTML: tudo passa por textContent.
 
 let projetosCache = [];
@@ -10,6 +10,7 @@ let anoSelecionado = null;
 let sequenciaCarga = 0;
 let ordenacao = { coluna: 'item_codigo', direcao: 'asc' };
 let anexosAtuais = [];
+let notasAtuais = [];
 
 const CAMPOS_UPPER = ['f-cliente', 'f-resp', 'f-nome', 'f-nnp', 'f-molde'];
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -143,6 +144,21 @@ function configurarEventos() {
     });
   });
 
+  // Múltiplas notas / observações
+  $('btn-add-nota').addEventListener('click', adicionarNota);
+  $('f-nota-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      adicionarNota();
+    }
+  });
+  $('lista-notas').addEventListener('click', evento => {
+    const btn = evento.target.closest('button[data-remover-nota]');
+    if (!btn) return;
+    notasAtuais.splice(Number(btn.dataset.removerNota), 1);
+    renderizarNotas();
+  });
+
   // Anexos (upload e links)
   $('f-anexo-arquivo').addEventListener('change', enviarArquivosAnexo);
   $('btn-add-link').addEventListener('click', adicionarLinkAnexo);
@@ -191,7 +207,44 @@ function configurarEventos() {
   });
 
   atualizarPreviaFormulario();
+  renderizarNotas();
   renderizarAnexos();
+}
+
+/* ------------------------------------------------------------------ */
+/* Notas / Observações                                                 */
+/* ------------------------------------------------------------------ */
+
+function renderizarNotas() {
+  const ul = $('lista-notas');
+  if (!notasAtuais.length) {
+    ul.replaceChildren(el('li', { classe: 'text-xs text-slate-400', texto: 'Nenhuma observação adicionada.' }));
+    return;
+  }
+
+  ul.replaceChildren(...notasAtuais.map((nota, idx) =>
+    el('li', { classe: 'flex items-start justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm' }, [
+      el('span', { classe: 'text-slate-700 whitespace-pre-line break-words flex-1', texto: nota }),
+      el('button', {
+        type: 'button',
+        'data-remover-nota': idx,
+        classe: 'text-xs text-red-600 hover:underline shrink-0',
+        texto: 'Remover'
+      })
+    ])
+  ));
+}
+
+function adicionarNota() {
+  const input = $('f-nota-input');
+  const texto = input.value.trim();
+  if (!texto) return;
+
+  const agora = new Date();
+  const dataHora = `${String(agora.getDate()).padStart(2, '0')}/${String(agora.getMonth() + 1).padStart(2, '0')}/${agora.getFullYear()} ${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+  notasAtuais.push(`[${dataHora}] ${texto}`);
+  input.value = '';
+  renderizarNotas();
 }
 
 /* ------------------------------------------------------------------ */
@@ -448,7 +501,7 @@ function atualizarKPIs(projetos) {
   $('kpi-total').textContent = total;
   $('kpi-status-detalhe').textContent = total
     ? `${concluidos} concluídos · ${andamento} em andamento · ${declinados} declinados`
-    : '—';
+    : '-';
   definirBarra('kpi-barra-concluido', total ? (concluidos / total) * 100 : 0);
   definirBarra('kpi-barra-andamento', total ? (andamento / total) * 100 : 0);
   definirBarra('kpi-barra-declinado', total ? (declinados / total) * 100 : 0);
@@ -743,11 +796,11 @@ function badgeStatus(p) {
     'DECLINADO': 'bg-red-50 text-red-700 ring-red-200',
     'EM ANDAMENTO': 'bg-blue-50 text-blue-700 ring-blue-200'
   };
-  return badge(p.status || '—', cores[statusDe(p)] || 'bg-slate-50 text-slate-600 ring-slate-200');
+  return badge(p.status || '-', cores[statusDe(p)] || 'bg-slate-50 text-slate-600 ring-slate-200');
 }
 
 function badgeRealizacao(valor) {
-  if (!temNumero(valor)) return el('span', { classe: 'text-slate-400', texto: '—' });
+  if (!temNumero(valor)) return el('span', { classe: 'text-slate-400', texto: '-' });
   const n = Number(valor);
   const cor = n >= 1 ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
     : n >= 0.6 ? 'bg-amber-50 text-amber-700 ring-amber-200'
@@ -767,15 +820,15 @@ function linhaProjeto(p) {
   });
 
   return el('tr', { classe: 'group hover:bg-slate-50' }, [
-    td('font-medium text-slate-700 tabular-nums', p.item_codigo ?? '—'),
-    td('text-slate-600', p.unidade || '—'),
+    td('font-medium text-slate-700 tabular-nums', p.item_codigo ?? '-'),
+    td('text-slate-600', p.unidade || '-'),
     td('', badgeStatus(p)),
-    td('font-medium max-w-[11rem] break-words', p.cliente || '—'),
+    td('font-medium max-w-[11rem] break-words', p.cliente || '-'),
     td('min-w-[15rem] max-w-[22rem] break-words', [
-      el('div', { classe: 'font-medium text-slate-900', texto: p.nome_projeto || '—' }),
-      el('div', { classe: 'text-xs text-slate-500', texto: [`Molde: ${p.molde_produtos || '—'}`, p.tipo_projeto].filter(Boolean).join(' · ') })
+      el('div', { classe: 'font-medium text-slate-900', texto: p.nome_projeto || '-' }),
+      el('div', { classe: 'text-xs text-slate-500', texto: [`Molde: ${p.molde_produtos || '-'}`, p.tipo_projeto].filter(Boolean).join(' · ') })
     ]),
-    td('max-w-[8rem] break-words', p.responsavel_npi || '—'),
+    td('max-w-[8rem] break-words', p.responsavel_npi || '-'),
     td('text-right tabular-nums whitespace-nowrap', fmtMoeda(p.custo_planejado)),
     td('text-right tabular-nums whitespace-nowrap', fmtMoeda(p.custo_executado)),
     td(`text-right tabular-nums whitespace-nowrap font-medium ${balanco >= 0 ? 'text-emerald-600' : 'text-red-600'}`, fmtMoeda(balanco)),
@@ -906,7 +959,7 @@ async function exportarExcel() {
 
   ws.mergeCells('A1:L1');
   const titulo = ws.getCell('A1');
-  titulo.value = 'NPI CONTROL — GESTÃO DE NOVOS PRODUTOS (FASE 01)';
+  titulo.value = 'NPI CONTROL - GESTÃO DE NOVOS PRODUTOS (FASE 01)';
   titulo.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
   titulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
   titulo.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -1119,7 +1172,7 @@ async function salvarProjeto(e) {
     kickoff_executado: $('f-dt-k-exec').value || null,
     entrega_planejada: $('f-dt-e-plan').value || null,
     entrega_executada: $('f-dt-e-exec').value || null,
-    notas: texto('f-notas') || null,
+    notas: notasAtuais.length ? notasAtuais.join('\n') : null,
     anexos: anexosAtuais
   };
 
@@ -1185,7 +1238,10 @@ async function editarProjeto(id) {
   $('f-dt-k-exec').value = data(p.kickoff_executado);
   $('f-dt-e-plan').value = data(p.entrega_planejada);
   $('f-dt-e-exec').value = data(p.entrega_executada);
-  $('f-notas').value = p.notas ?? '';
+
+  notasAtuais = p.notas ? String(p.notas).split(/\r?\n/).map(n => n.trim()).filter(Boolean) : [];
+  renderizarNotas();
+
   anexosAtuais = Array.isArray(p.anexos) ? [...p.anexos] : [];
   renderizarAnexos();
 
@@ -1205,6 +1261,8 @@ function resetarFormulario() {
   $('btn-cancelar-edicao').classList.add('hidden');
   $('btn-salvar').textContent = 'Salvar Projeto';
   $('form-feedback').textContent = '';
+  notasAtuais = [];
+  renderizarNotas();
   anexosAtuais = [];
   renderizarAnexos();
   atualizarPreviaFormulario();
