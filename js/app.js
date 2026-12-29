@@ -95,21 +95,34 @@ function mensagemErro(err) {
 /* Abas e eventos                                                      */
 /* ------------------------------------------------------------------ */
 
+const TITULOS_ABAS = {
+  dashboard: 'Dashboard / Indicadores',
+  consolidacao: 'Consolidação & Métricas',
+  projetos: 'Gestão de Projetos (Base)',
+  cadastro: 'Cadastro / Edição de Projeto'
+};
+
 function configurarAbas() {
   const btns = document.querySelectorAll('.tab-btn');
   const panels = document.querySelectorAll('.tab-panel');
+  const tituloPagina = document.getElementById('titulo-pagina');
 
   btns.forEach(btn => {
     btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
       btns.forEach(b => {
         const ativa = b === btn;
-        b.classList.toggle('border-blue-600', ativa);
-        b.classList.toggle('text-blue-700', ativa);
-        b.classList.toggle('border-transparent', !ativa);
-        b.classList.toggle('text-slate-500', !ativa);
+        b.classList.toggle('bg-blue-600', ativa);
+        b.classList.toggle('text-white', ativa);
+        b.classList.toggle('text-slate-300', !ativa);
+        b.classList.toggle('hover:bg-slate-800', !ativa);
+        b.classList.toggle('hover:text-white', !ativa);
         b.setAttribute('aria-selected', String(ativa));
       });
-      panels.forEach(p => p.classList.toggle('hidden', p.id !== `tab-${btn.dataset.tab}`));
+      panels.forEach(p => p.classList.toggle('hidden', p.id !== `tab-${target}`));
+      if (tituloPagina && TITULOS_ABAS[target]) {
+        tituloPagina.textContent = TITULOS_ABAS[target];
+      }
     });
   });
 }
