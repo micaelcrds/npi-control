@@ -1,1298 +1,478 @@
-// js/app.js
-// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos e formulário.
-// Nenhum dado vindo do banco é inserido via innerHTML: tudo passa por textContent.
-
-let projetosCache = [];
-let indicadoresCache = [];
-let chartPrazoInstance = null;
-let chartCustosInstance = null;
-let anoSelecionado = null;
-let sequenciaCarga = 0;
-let ordenacao = { coluna: 'item_codigo', direcao: 'asc' };
-let anexosAtuais = [];
-let notasAtuais = [];
-
-const CAMPOS_UPPER = ['f-cliente', 'f-resp', 'f-nome', 'f-nnp', 'f-molde'];
-const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-const UNIDADES = ['MATRIZ', 'FILIAL'];
-const CORES_UNIDADE = { MATRIZ: '#2563eb', FILIAL: '#d97706' };
-const TOTAL_COLUNAS = 12;
-
-document.addEventListener('DOMContentLoaded', () => {
-  configurarAbas();
-  configurarEventos();
-  iniciarAutenticacao();
-});
-
-/* ------------------------------------------------------------------ */
-/* Utilitários de DOM                                                  */
-/* ------------------------------------------------------------------ */
-
-const $ = id => document.getElementById(id);
-
-function el(tag, opcoes = {}, filhos = []) {
-  const { classe, texto, ...atributos } = opcoes;
-  const node = document.createElement(tag);
-  if (classe) node.className = classe;
-  if (texto !== undefined && texto !== null) node.textContent = String(texto);
-  Object.entries(atributos).forEach(([chave, valor]) => node.setAttribute(chave, valor));
-  node.append(...[].concat(filhos).filter(Boolean));
-  return node;
-}
-
-function mostrarToast(mensagem, tipo = 'info') {
-  const estilos = {
-    sucesso: ['border-emerald-500', '✓', 'text-emerald-600'],
-    erro: ['border-red-500', '✕', 'text-red-600'],
-    aviso: ['border-amber-500', '!', 'text-amber-600'],
-    info: ['border-blue-500', 'i', 'text-blue-600']
-  };
-  const [borda, icone, cor] = estilos[tipo] || estilos.info;
-
-  const fechar = el('button', { type: 'button', classe: 'text-slate-400 hover:text-slate-700', texto: '×', 'aria-label': 'Fechar aviso' });
-  const toast = el('div', {
-    classe: `pointer-events-auto flex items-start gap-3 bg-white border border-slate-200 border-l-4 ${borda} rounded-lg shadow-lg px-4 py-3 text-sm`,
-    role: tipo === 'erro' ? 'alert' : 'status'
-  }, [
-    el('span', { classe: `font-bold ${cor}`, texto: icone, 'aria-hidden': 'true' }),
-    el('p', { classe: 'flex-1 text-slate-700', texto: mensagem }),
-    fechar
-  ]);
-  fechar.addEventListener('click', () => toast.remove());
-  $('toasts').append(toast);
-  setTimeout(() => toast.remove(), tipo === 'erro' ? 9000 : 5000);
-}
-
-function confirmar({ titulo, mensagem, textoConfirmar = 'Confirmar' }) {
-  const dialogo = $('modal-confirmacao');
-  if (dialogo.open) return Promise.resolve(false);
-
-  $('confirmacao-titulo').textContent = titulo;
-  $('confirmacao-mensagem').textContent = mensagem;
-  $('confirmacao-ok').textContent = textoConfirmar;
-  dialogo.returnValue = '';
-  dialogo.showModal();
-
-  return new Promise(resolve => {
-    dialogo.addEventListener('close', () => resolve(dialogo.returnValue === 'ok'), { once: true });
-  });
-}
-
-function mensagemErro(err) {
-  const msg = String(err?.message || err || '');
-  if (!navigator.onLine || /failed to fetch|networkerror|load failed|fetch failed/i.test(msg)) {
-    return 'Sem conexão com o servidor. Verifique sua internet e tente novamente.';
-  }
-  if (err?.code === '42501' || /row-level security|permission denied/i.test(msg)) {
-    return 'Seu perfil não tem permissão para esta operação.';
-  }
-  if (err?.code === '23505') return 'Já existe um registro com esses dados (valor duplicado).';
-  if (err?.code === 'PGRST301' || /jwt/i.test(msg)) return 'Sua sessão expirou. Saia e entre novamente.';
-  return msg || 'Erro inesperado.';
-}
-
-/* ------------------------------------------------------------------ */
-/* Abas e eventos                                                      */
-/* ------------------------------------------------------------------ */
-
-function configurarAbas() {
-  const btns = document.querySelectorAll('.tab-btn');
-  const panels = document.querySelectorAll('.tab-panel');
-
-  btns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      btns.forEach(b => {
-        const ativa = b === btn;
-        b.classList.toggle('border-blue-600', ativa);
-        b.classList.toggle('text-blue-700', ativa);
-        b.classList.toggle('border-transparent', !ativa);
-        b.classList.toggle('text-slate-500', !ativa);
-        b.setAttribute('aria-selected', String(ativa));
-      });
-      panels.forEach(p => p.classList.toggle('hidden', p.id !== `tab-${btn.dataset.tab}`));
-    });
-  });
-}
-
-function irParaAba(nome) {
-  document.querySelector(`.tab-btn[data-tab="${nome}"]`).click();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-function configurarEventos() {
-  $('filtro-busca').addEventListener('input', renderizarTabela);
-  $('filtro-unidade').addEventListener('change', renderizarTabela);
-  $('filtro-status').addEventListener('change', renderizarTabela);
-  $('filtro-responsavel').addEventListener('change', renderizarTabela);
-  $('filtro-data-inicio').addEventListener('change', renderizarTabela);
-  $('filtro-data-fim').addEventListener('change', renderizarTabela);
-  $('btn-limpar-filtros').addEventListener('click', limparFiltros);
-  $('btn-exportar-csv').addEventListener('click', exportarCSV);
-  $('btn-exportar-excel').addEventListener('click', exportarExcel);
-  $('btn-recarregar').addEventListener('click', carregarTudo);
-  $('form-projeto').addEventListener('submit', salvarProjeto);
-  $('btn-cancelar-edicao').addEventListener('click', resetarFormulario);
-  $('form-projeto').addEventListener('input', atualizarPreviaFormulario);
-  $('form-projeto').addEventListener('change', atualizarPreviaFormulario);
-
-  // Caixa alta obrigatória nos campos de identificação
-  CAMPOS_UPPER.forEach(id => {
-    $(id).addEventListener('input', e => {
-      const pos = e.target.selectionStart;
-      e.target.value = e.target.value.toUpperCase();
-      try { e.target.setSelectionRange(pos, pos); } catch {}
-    });
-  });
-
-  // Múltiplas notas / observações
-  $('btn-add-nota').addEventListener('click', adicionarNota);
-  $('f-nota-input').addEventListener('keydown', e => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      adicionarNota();
-    }
-  });
-  $('lista-notas').addEventListener('click', evento => {
-    const btn = evento.target.closest('button[data-remover-nota]');
-    if (!btn) return;
-    notasAtuais.splice(Number(btn.dataset.removerNota), 1);
-    renderizarNotas();
-  });
-
-  // Anexos (upload e links)
-  $('f-anexo-arquivo').addEventListener('change', enviarArquivosAnexo);
-  $('btn-add-link').addEventListener('click', adicionarLinkAnexo);
-  $('lista-anexos').addEventListener('click', evento => {
-    const btn = evento.target.closest('button[data-remover-anexo]');
-    if (!btn) return;
-    anexosAtuais.splice(Number(btn.dataset.removerAnexo), 1);
-    renderizarAnexos();
-  });
-
-  $('tabela-projetos-head').addEventListener('click', evento => {
-    const th = evento.target.closest('th[data-sort]');
-    if (!th) return;
-    const coluna = th.dataset.sort;
-    if (ordenacao.coluna === coluna) {
-      ordenacao.direcao = ordenacao.direcao === 'asc' ? 'desc' : 'asc';
-    } else {
-      ordenacao = { coluna, direcao: 'asc' };
-    }
-    renderizarTabela();
-  });
-
-  document.querySelectorAll('.filtro-ano').forEach(select => {
-    select.addEventListener('change', () => {
-      anoSelecionado = Number(select.value);
-      renderizarPorAno();
-    });
-  });
-
-  $('tabela-projetos-body').addEventListener('click', evento => {
-    const botao = evento.target.closest('button[data-acao]');
-    if (!botao) return;
-    const { acao, id } = botao.dataset;
-    if (acao === 'editar') editarProjeto(id);
-    if (acao === 'excluir') excluirProjeto(id);
-    if (acao === 'tentar-novamente') carregarTudo();
-    if (acao === 'limpar') limparFiltros();
-  });
-
-  window.addEventListener('offline', () => {
-    definirStatusConexao('erro', 'Sem internet');
-    mostrarToast('Você está sem conexão. Alterações não serão salvas.', 'aviso');
-  });
-  window.addEventListener('online', () => {
-    if (usuarioAtual) carregarTudo();
-  });
-
-  atualizarPreviaFormulario();
-  renderizarNotas();
-  renderizarAnexos();
-}
-
-/* ------------------------------------------------------------------ */
-/* Notas / Observações                                                 */
-/* ------------------------------------------------------------------ */
-
-function renderizarNotas() {
-  const ul = $('lista-notas');
-  if (!notasAtuais.length) {
-    ul.replaceChildren(el('li', { classe: 'text-xs text-slate-400', texto: 'Nenhuma observação adicionada.' }));
-    return;
-  }
-
-  ul.replaceChildren(...notasAtuais.map((nota, idx) =>
-    el('li', { classe: 'flex items-start justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm' }, [
-      el('span', { classe: 'text-slate-700 whitespace-pre-line break-words flex-1', texto: nota }),
-      el('button', {
-        type: 'button',
-        'data-remover-nota': idx,
-        classe: 'text-xs text-red-600 hover:underline shrink-0',
-        texto: 'Remover'
-      })
-    ])
-  ));
-}
-
-function adicionarNota() {
-  const input = $('f-nota-input');
-  const texto = input.value.trim();
-  if (!texto) return;
-
-  const agora = new Date();
-  const dataHora = `${String(agora.getDate()).padStart(2, '0')}/${String(agora.getMonth() + 1).padStart(2, '0')}/${agora.getFullYear()} ${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
-  notasAtuais.push(`[${dataHora}] ${texto}`);
-  input.value = '';
-  renderizarNotas();
-}
-
-/* ------------------------------------------------------------------ */
-/* Anexos                                                              */
-/* ------------------------------------------------------------------ */
-
-function renderizarAnexos() {
-  const ul = $('lista-anexos');
-  if (!anexosAtuais.length) {
-    ul.replaceChildren(el('li', { classe: 'text-xs text-slate-400', texto: 'Nenhum anexo adicionado a este projeto.' }));
-    return;
-  }
-
-  ul.replaceChildren(...anexosAtuais.map((a, idx) => {
-    const icone = a.tipo === 'link' ? 'LINK' : (a.tipo === 'imagem' ? 'IMG' : 'DOC');
-    const cor = a.tipo === 'link' ? 'bg-blue-50 text-blue-700' : (a.tipo === 'imagem' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700');
-
-    return el('li', { classe: 'flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm' }, [
-      el('div', { classe: 'flex items-center gap-2 min-w-0' }, [
-        el('span', { classe: `text-[10px] font-bold px-2 py-0.5 rounded ${cor}`, texto: icone }),
-        el('a', {
-          href: a.url,
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          classe: 'text-blue-700 hover:underline truncate',
-          texto: a.nome || a.url
-        })
-      ]),
-      el('button', {
-        type: 'button',
-        'data-remover-anexo': idx,
-        classe: 'text-xs text-red-600 hover:underline shrink-0',
-        texto: 'Remover'
-      })
-    ]);
-  }));
-}
-
-function adicionarLinkAnexo() {
-  const url = $('f-anexo-link').value.trim();
-  const titulo = $('f-anexo-link-titulo').value.trim();
-  if (!url || !/^https?:\/\//i.test(url)) {
-    mostrarToast('Informe uma URL válida iniciando com http:// ou https://', 'aviso');
-    return;
-  }
-  anexosAtuais.push({ tipo: 'link', nome: titulo || url, url });
-  $('f-anexo-link').value = '';
-  $('f-anexo-link-titulo').value = '';
-  renderizarAnexos();
-}
-
-async function enviarArquivosAnexo(e) {
-  const arquivos = [...(e.target.files || [])];
-  if (!arquivos.length) return;
-
-  let enviados = 0;
-  for (const arq of arquivos) {
-    const nomeLimpo = arq.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const caminho = `${Date.now()}-${nomeLimpo}`;
-    const { error } = await supabaseClient.storage.from('npi-anexos').upload(caminho, arq);
-    if (error) {
-      mostrarToast(`Erro ao enviar "${arq.name}": ${mensagemErro(error)}`, 'erro');
-      continue;
-    }
-    const { data } = supabaseClient.storage.from('npi-anexos').getPublicUrl(caminho);
-    const tipo = arq.type.startsWith('image/') ? 'imagem' : 'arquivo';
-    anexosAtuais.push({ tipo, nome: arq.name, url: data.publicUrl, caminho });
-    enviados++;
-  }
-  e.target.value = '';
-  renderizarAnexos();
-  if (enviados > 0) {
-    mostrarToast(`${enviados} anexo(s) carregado(s). Clique em Salvar/Atualizar Projeto para confirmar.`, 'sucesso');
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Carga de dados                                                      */
-/* ------------------------------------------------------------------ */
-
-function definirStatusConexao(tipo, texto) {
-  const cores = { ok: 'bg-emerald-500', erro: 'bg-red-500', espera: 'bg-amber-400 animate-pulse', parcial: 'bg-amber-500' };
-  $('status-conexao').replaceChildren(
-    el('span', { classe: `w-2 h-2 rounded-full ${cores[tipo]}` }),
-    el('span', { texto })
-  );
-}
-
-async function consultar(consulta) {
-  try {
-    const { data, error } = await consulta;
-    return { data, error };
-  } catch (error) {
-    return { data: null, error };
-  }
-}
-
-async function carregarTudo() {
-  if (!usuarioAtual) return;
-  const carga = ++sequenciaCarga;
-  const botao = $('btn-recarregar');
-  botao.disabled = true;
-  definirStatusConexao('espera', 'Carregando...');
-
-  const [proj, ind] = await Promise.all([
-    consultar(supabaseClient.from('vw_projetos_indicadores').select('*').order('item_codigo', { ascending: true })),
-    consultar(supabaseClient.from('indicadores_mensais').select('*').order('ano', { ascending: true }).order('mes_numero', { ascending: true }))
-  ]);
-
-  if (carga !== sequenciaCarga) return;
-  botao.disabled = false;
-
-  if (proj.error) {
-    console.error(proj.error);
-    definirStatusConexao('erro', 'Erro de conexão');
-    mostrarToast(`Não foi possível carregar os projetos. ${mensagemErro(proj.error)}`, 'erro');
-    if (!projetosCache.length) renderizarTabela(mensagemErro(proj.error));
-    return;
-  }
-
-  projetosCache = proj.data || [];
-  if (ind.error) {
-    console.error(ind.error);
-    mostrarToast(`Indicadores mensais indisponíveis. ${mensagemErro(ind.error)}`, 'aviso');
-  } else {
-    indicadoresCache = ind.data || [];
-  }
-
-  atualizarOpcoesAno();
-  atualizarOpcoesResponsavel();
-  if (!$('edit-id').value) $('f-item').value = proximoItemCodigo();
-  renderizarTabela();
-  renderizarPorAno();
-
-  definirStatusConexao(ind.error ? 'parcial' : 'ok', `Conectado (${projetosCache.length} projetos)`);
-}
-
-function limparDados() {
-  sequenciaCarga++;
-  projetosCache = [];
-  indicadoresCache = [];
-  anoSelecionado = null;
-
-  chartPrazoInstance?.destroy();
-  chartCustosInstance?.destroy();
-  chartPrazoInstance = chartCustosInstance = null;
-
-  ['tabela-realizacao-body', 'tabela-custos-body', 'tabela-soma-custos-body'].forEach(id => $(id).replaceChildren());
-  $('tabela-projetos-body').replaceChildren(linhaMensagem('Faça login para visualizar os projetos.'));
-  $('contagem-filtro').textContent = '';
-  $('btn-exportar-csv').disabled = true;
-  $('btn-exportar-excel').disabled = true;
-  $('btn-recarregar').disabled = false;
-  atualizarKPIs([]);
-  $('filtro-busca').value = '';
-  $('filtro-unidade').value = '';
-  $('filtro-status').value = '';
-  $('filtro-responsavel').value = '';
-  $('filtro-data-inicio').value = '';
-  $('filtro-data-fim').value = '';
-  resetarFormulario();
-  if ($('modal-confirmacao').open) $('modal-confirmacao').close();
-  definirStatusConexao('espera', 'Aguardando login...');
-  irParaAba('dashboard');
-}
-
-/* ------------------------------------------------------------------ */
-/* Seleção de ano                                                      */
-/* ------------------------------------------------------------------ */
-
-function atualizarOpcoesAno() {
-  const anoAtual = parseDataISO(hojeISO()).ano;
-  const comDados = [
-    ...indicadoresCache.map(i => Number(i.ano)),
-    ...projetosCache.map(p => parseDataISO(p.entrega_executada)?.ano)
-  ].filter(Boolean);
-  const anos = [...new Set([...comDados, anoAtual])].sort((a, b) => b - a);
-
-  if (!anos.includes(anoSelecionado)) {
-    anoSelecionado = comDados.includes(anoAtual) || !comDados.length ? anoAtual : Math.max(...comDados);
-  }
-
-  document.querySelectorAll('.filtro-ano').forEach(select => {
-    select.replaceChildren(...anos.map(a => el('option', { value: a, texto: a })));
-    select.value = String(anoSelecionado);
-  });
-}
-
-function renderizarPorAno() {
-  document.querySelectorAll('.filtro-ano').forEach(s => { s.value = String(anoSelecionado); });
-  document.querySelectorAll('.rotulo-ano').forEach(n => { n.textContent = anoSelecionado; });
-  const indicadoresAno = indicadoresCache.filter(i => Number(i.ano) === anoSelecionado);
-  atualizarKPIs(projetosCache);
-  renderizarConsolidacao(projetosCache);
-  renderizarGraficos(indicadoresAno);
-}
-
-/* ------------------------------------------------------------------ */
-/* KPIs                                                                */
-/* ------------------------------------------------------------------ */
-
-const statusDe = p => normalizarTexto(p.status);
-const unidadeDe = p => normalizarTexto(p.unidade);
-const concluidoComRealizacao = p => statusDe(p) === 'CONCLUIDO' && temNumero(p.realizacao_pct);
-
-function serieIndicador(indicadores, unidade, campo) {
-  return MESES.map((sigla, idx) => {
-    const reg = indicadores.find(i =>
-      normalizarTexto(i.unidade) === unidade &&
-      (temNumero(i.mes_numero) ? Number(i.mes_numero) === idx + 1 : normalizarTexto(i.mes_sigla) === normalizarTexto(sigla))
-    );
-    return reg && temNumero(reg[campo]) ? +(Number(reg[campo]) * 100).toFixed(2) : null;
-  });
-}
-
-function definirBarra(id, pct) {
-  $(id).style.width = `${Math.max(0, Math.min(100, pct))}%`;
-}
-
-function atualizarTendencia() {
-  const indicadoresAno = indicadoresCache.filter(i => Number(i.ano) === anoSelecionado);
-  const itens = UNIDADES.map(unidade => {
-    const pontos = serieIndicador(indicadoresAno, unidade, 'resultado_prazo')
-      .map((valor, mes) => ({ valor, mes }))
-      .filter(p => p.valor !== null);
-    if (pontos.length < 2) return null;
-    const [anterior, ultimo] = pontos.slice(-2);
-    const delta = +(ultimo.valor - anterior.valor).toFixed(1);
-    const [seta, cor] = delta > 0 ? ['▲', 'bg-emerald-50 text-emerald-700']
-      : delta < 0 ? ['▼', 'bg-red-50 text-red-700']
-        : ['●', 'bg-slate-100 text-slate-600'];
-    return el('span', {
-      classe: `px-2 py-0.5 rounded-full text-xs font-medium ${cor}`,
-      texto: `${seta} ${unidade === 'MATRIZ' ? 'Matriz' : 'Filial'} ${Math.abs(delta).toFixed(1).replace('.', ',')} p.p.`,
-      title: `Indicador de prazo: ${MESES[anterior.mes]} → ${MESES[ultimo.mes]}/${anoSelecionado}`
-    });
-  }).filter(Boolean);
-
-  $('kpi-tendencia').replaceChildren(...itens);
-}
-
-function atualizarKPIs(projetos) {
-  const total = projetos.length;
-  const concluidos = projetos.filter(p => statusDe(p) === 'CONCLUIDO').length;
-  const andamento = projetos.filter(p => statusDe(p) === 'EM ANDAMENTO').length;
-  const declinados = projetos.filter(p => statusDe(p) === 'DECLINADO').length;
-
-  const mediaRealizacao = mediaCampo(projetos.filter(concluidoComRealizacao), 'realizacao_pct');
-
-  const totalPlan = somarCampo(projetos, 'custo_planejado');
-  const totalExec = somarCampo(projetos, 'custo_executado');
-  const balanco = calcularBalancoCusto(totalPlan, totalExec);
-
-  $('kpi-total').textContent = total;
-  $('kpi-status-detalhe').textContent = total
-    ? `${concluidos} concluídos · ${andamento} em andamento · ${declinados} declinados`
-    : '-';
-  definirBarra('kpi-barra-concluido', total ? (concluidos / total) * 100 : 0);
-  definirBarra('kpi-barra-andamento', total ? (andamento / total) * 100 : 0);
-  definirBarra('kpi-barra-declinado', total ? (declinados / total) * 100 : 0);
-
-  $('kpi-realizacao').textContent = fmtPct(mediaRealizacao);
-  definirBarra('kpi-barra-realizacao', (mediaRealizacao || 0) * 100);
-  atualizarTendencia();
-
-  $('kpi-plan').textContent = fmtMoeda(totalPlan);
-  const consumo = totalPlan > 0 ? totalExec / totalPlan : null;
-  $('kpi-exec').textContent = `Executado: ${fmtMoeda(totalExec)}${consumo === null ? '' : ` (${fmtPct(consumo)})`}`;
-  definirBarra('kpi-barra-exec', (consumo || 0) * 100);
-  $('kpi-barra-exec').classList.toggle('bg-red-500', balanco < 0);
-  $('kpi-barra-exec').classList.toggle('bg-blue-500', balanco >= 0);
-
-  const balancoEl = $('kpi-balanco');
-  balancoEl.textContent = fmtMoeda(balanco);
-  balancoEl.className = `text-2xl font-bold tabular-nums ${balanco >= 0 ? 'text-emerald-600' : 'text-red-600'}`;
-
-  const selo = $('kpi-selo-balanco');
-  const [rotulo, cor] = !totalPlan && !totalExec ? ['Sem dados', 'bg-slate-100 text-slate-600']
-    : balanco > 0 ? ['▼ Abaixo do planejado', 'bg-emerald-50 text-emerald-700']
-      : balanco < 0 ? ['▲ Estouro', 'bg-red-50 text-red-700']
-        : ['No orçamento', 'bg-slate-100 text-slate-600'];
-  selo.textContent = rotulo;
-  selo.className = `inline-block px-2 py-0.5 rounded-full text-xs font-medium ${cor}`;
-}
-
-/* ------------------------------------------------------------------ */
-/* Consolidação                                                        */
-/* ------------------------------------------------------------------ */
-
-const celula = (texto, classe = '') => el('td', { classe: `px-4 py-2 ${classe}`, texto });
-const celulaNum = (texto, classe = '') => celula(texto, `text-right tabular-nums whitespace-nowrap ${classe}`);
-const linhaTotal = celulas => el('tr', { classe: 'bg-slate-100 font-semibold' }, celulas);
-
-function renderizarConsolidacao(projetos) {
-  renderizarTabelaRealizacao(projetos);
-  renderizarTabelaCustos(projetos);
-  renderizarSomaCustos(projetos);
-}
-
-function renderizarTabelaRealizacao(projetos) {
-  const linha = (rotulo, lista, classeLinha) => el('tr', { classe: classeLinha }, [
-    celula(rotulo, 'font-medium'),
-    celula(lista.length, 'text-center tabular-nums'),
-    celulaNum(fmtPct(mediaCampo(lista, 'realizacao_pct')), 'font-semibold text-blue-700')
-  ]);
-  const concluidos = projetos.filter(concluidoComRealizacao);
-
-  $('tabela-realizacao-body').replaceChildren(
-    ...UNIDADES.map(u => linha(u, concluidos.filter(p => unidadeDe(p) === u), '')),
-    linha('Total Geral', concluidos, 'bg-slate-100 font-semibold')
-  );
-}
-
-function renderizarTabelaCustos(projetos) {
-  const responsavelDe = p => String(p.responsavel_npi ?? '').trim().toUpperCase() || 'NÃO INFORMADO';
-  const responsaveis = [...new Set(projetos.map(responsavelDe))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-
-  const linha = (rotulo, lista) => {
-    const conc = lista.filter(p => statusDe(p) === 'CONCLUIDO');
-    const decl = lista.filter(p => statusDe(p) === 'DECLINADO');
-    const execConc = somarCampo(conc, 'custo_executado');
-    const execDecl = somarCampo(decl, 'custo_executado');
-    const progConc = somarCampo(conc, 'custo_planejado');
-    const progDecl = somarCampo(decl, 'custo_planejado');
-    const somaExec = arredondarMoeda(execConc + execDecl);
-    const somaProg = arredondarMoeda(progConc + progDecl);
-    const desvio = calcularDesvioPct(somaExec, somaProg);
-    const corDesvio = desvio === null || desvio === 0 ? 'text-slate-500' : desvio > 0 ? 'text-red-600' : 'text-emerald-600';
-
-    return el('tr', { classe: 'hover:bg-slate-50' }, [
-      celula(rotulo, 'font-medium'),
-      celulaNum(fmtMoeda(execConc)),
-      celulaNum(fmtMoeda(execDecl)),
-      celulaNum(fmtMoeda(somaExec), 'font-semibold'),
-      celulaNum(fmtMoeda(progConc)),
-      celulaNum(fmtMoeda(progDecl)),
-      celulaNum(fmtMoeda(somaProg), 'font-semibold'),
-      celulaNum(fmtPct(desvio, 2), `font-medium ${corDesvio}`)
-    ]);
-  };
-
-  const grupo = titulo => el('tr', { classe: 'bg-slate-50' }, [
-    el('td', { classe: 'px-4 py-1.5 text-xs font-semibold uppercase text-slate-500', colspan: 8, texto: titulo })
-  ]);
-
-  $('tabela-custos-body').replaceChildren(
-    grupo('Por responsável'),
-    ...responsaveis.map(r => linha(r, projetos.filter(p => responsavelDe(p) === r))),
-    grupo('Por unidade'),
-    ...UNIDADES.map(u => linha(u, projetos.filter(p => unidadeDe(p) === u)))
-  );
-}
-
-function renderizarSomaCustos(projetos) {
-  const doAno = projetos.filter(p =>
-    statusDe(p) === 'CONCLUIDO' &&
-    UNIDADES.includes(unidadeDe(p)) &&
-    parseDataISO(p.entrega_executada)?.ano === anoSelecionado
-  );
-  const somaDe = (unidade, lista) => somarCampo(lista.filter(p => unidadeDe(p) === unidade), 'custo_executado');
-
-  const linhas = MESES.map((sigla, idx) => {
-    const doMes = doAno.filter(p => parseDataISO(p.entrega_executada).mes === idx + 1);
-    return el('tr', { classe: 'hover:bg-slate-50' }, [
-      celula(sigla, 'font-medium'),
-      celulaNum(fmtMoeda(somaDe('MATRIZ', doMes))),
-      celulaNum(fmtMoeda(somaDe('FILIAL', doMes))),
-      celulaNum(fmtMoeda(somarCampo(doMes, 'custo_executado')), 'font-semibold')
-    ]);
-  });
-
-  linhas.push(linhaTotal([
-    celula('Total Geral'),
-    celulaNum(fmtMoeda(somaDe('MATRIZ', doAno))),
-    celulaNum(fmtMoeda(somaDe('FILIAL', doAno))),
-    celulaNum(fmtMoeda(somarCampo(doAno, 'custo_executado')))
-  ]));
-
-  $('tabela-soma-custos-body').replaceChildren(...linhas);
-}
-
-/* ------------------------------------------------------------------ */
-/* Gráficos                                                            */
-/* ------------------------------------------------------------------ */
-
-function opcoesGrafico() {
-  const fmt = v => `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
-  return {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: { mode: 'index', intersect: false },
-    plugins: {
-      legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8 } },
-      tooltip: {
-        backgroundColor: '#0f172a',
-        padding: 10,
-        usePointStyle: true,
-        callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y === null ? 'sem dado' : fmt(ctx.parsed.y)}` }
-      }
-    },
-    scales: {
-      x: { grid: { display: false } },
-      y: { beginAtZero: true, suggestedMax: 100, grid: { color: '#e2e8f0' }, ticks: { callback: fmt } }
-    }
-  };
-}
-
-function renderizarGraficos(indicadores) {
-  chartPrazoInstance?.destroy();
-  chartCustosInstance?.destroy();
-  chartPrazoInstance = chartCustosInstance = null;
-
-  if (typeof Chart === 'undefined') {
-    mostrarToast('Biblioteca de gráficos não carregada. Recarregue a página.', 'aviso');
-    return;
-  }
-
-  const montar = (canvasId, campo, tipo) => {
-    const datasets = UNIDADES.map(unidade => {
-      const cor = CORES_UNIDADE[unidade];
-      const base = {
-        label: unidade === 'MATRIZ' ? 'Matriz' : 'Filial',
-        data: serieIndicador(indicadores, unidade, campo),
-        pointStyle: unidade === 'MATRIZ' ? 'circle' : 'rectRot'
-      };
-      return tipo === 'line'
-        ? { ...base, borderColor: cor, backgroundColor: cor, borderWidth: 2.5, tension: 0.25, pointRadius: 4, pointHoverRadius: 6 }
-        : { ...base, backgroundColor: cor, borderRadius: 4, maxBarThickness: 18 };
-    });
-    const vazio = datasets.every(d => d.data.every(v => v === null));
-    $(`${canvasId}-vazio`).classList.toggle('hidden', !vazio);
-    return new Chart($(canvasId), { type: tipo, data: { labels: MESES, datasets }, options: opcoesGrafico() });
-  };
-
-  chartPrazoInstance = montar('chart-prazo', 'resultado_prazo', 'line');
-  chartCustosInstance = montar('chart-custos', 'resultado_custos', 'bar');
-}
-
-/* ------------------------------------------------------------------ */
-/* Gestão de projetos: filtros, ordenação, tabela, CSV e Excel         */
-/* ------------------------------------------------------------------ */
-
-function proximoItemCodigo() {
-  const max = projetosCache.reduce((maior, p) => {
-    const n = Number(p.item_codigo);
-    return Number.isFinite(n) && n > maior ? n : maior;
-  }, 0);
-  return max + 1;
-}
-
-function atualizarOpcoesResponsavel() {
-  const select = $('filtro-responsavel');
-  const atual = select.value;
-  const responsaveis = [...new Set(
-    projetosCache.map(p => String(p.responsavel_npi ?? '').trim().toUpperCase()).filter(Boolean)
-  )].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-
-  select.replaceChildren(
-    el('option', { value: '', texto: 'Todos Responsáveis' }),
-    ...responsaveis.map(r => el('option', { value: r, texto: r }))
-  );
-  if (responsaveis.includes(atual)) select.value = atual;
-}
-
-function valorParaOrdenacao(p, coluna) {
-  if (coluna === 'balanco') return calcularBalancoCusto(p.custo_planejado, p.custo_executado);
-  if (['item_codigo', 'custo_planejado', 'custo_executado', 'realizacao_pct'].includes(coluna)) {
-    return temNumero(p[coluna]) ? Number(p[coluna]) : null;
-  }
-  if (coluna === 'entrega_planejada') return parseDataISO(p.entrega_planejada)?.utc ?? null;
-  return String(p[coluna] ?? '').trim().toUpperCase() || null;
-}
-
-function atualizarIndicadoresOrdenacao() {
-  document.querySelectorAll('#tabela-projetos-head th[data-sort]').forEach(th => {
-    const ind = th.querySelector('.sort-ind');
-    const ativa = th.dataset.sort === ordenacao.coluna;
-    ind.textContent = ativa ? (ordenacao.direcao === 'asc' ? '▲' : '▼') : '⇅';
-    ind.className = `sort-ind ml-0.5 ${ativa ? 'text-blue-600' : 'text-slate-300'}`;
-  });
-}
-
-function obterProjetosFiltrados() {
-  const busca = normalizarTexto($('filtro-busca').value);
-  const unidade = $('filtro-unidade').value;
-  const status = $('filtro-status').value;
-  const resp = $('filtro-responsavel').value;
-  const dtInicio = $('filtro-data-inicio').value;
-  const dtFim = $('filtro-data-fim').value;
-
-  const filtrados = projetosCache.filter(p => {
-    const texto = normalizarTexto([p.nome_projeto, p.cliente, p.molde_produtos, p.responsavel_npi].filter(Boolean).join(' '));
-    const respProj = String(p.responsavel_npi ?? '').trim().toUpperCase();
-    const dtEntrega = parseDataISO(p.entrega_planejada) ? String(p.entrega_planejada).slice(0, 10) : '';
-
-    const matchData = (!dtInicio && !dtFim) || (
-      dtEntrega &&
-      (!dtInicio || dtEntrega >= dtInicio) &&
-      (!dtFim || dtEntrega <= dtFim)
-    );
-
-    return (!unidade || unidadeDe(p) === unidade) &&
-      (!status || statusDe(p) === status) &&
-      (!resp || respProj === resp) &&
-      matchData &&
-      (!busca || texto.includes(busca));
-  });
-
-  const mult = ordenacao.direcao === 'asc' ? 1 : -1;
-  return filtrados.sort((a, b) => {
-    const va = valorParaOrdenacao(a, ordenacao.coluna);
-    const vb = valorParaOrdenacao(b, ordenacao.coluna);
-    if (va === null && vb === null) return 0;
-    if (va === null) return 1;
-    if (vb === null) return -1;
-    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * mult;
-    return String(va).localeCompare(String(vb), 'pt-BR') * mult;
-  });
-}
-
-function limparFiltros() {
-  $('filtro-busca').value = '';
-  $('filtro-unidade').value = '';
-  $('filtro-status').value = '';
-  $('filtro-responsavel').value = '';
-  $('filtro-data-inicio').value = '';
-  $('filtro-data-fim').value = '';
-  renderizarTabela();
-}
-
-function linhaMensagem(titulo, detalhe, acao) {
-  return el('tr', {}, el('td', { colspan: TOTAL_COLUNAS, classe: 'text-center py-12 px-4' }, [
-    el('p', { classe: 'font-medium text-slate-600', texto: titulo }),
-    detalhe && el('p', { classe: 'text-sm text-slate-400 mt-1', texto: detalhe }),
-    acao && el('button', {
-      type: 'button', 'data-acao': acao.nome, texto: acao.rotulo,
-      classe: 'mt-3 text-sm font-medium text-blue-600 hover:underline'
-    })
-  ]));
-}
-
-function badge(texto, cor) {
-  return el('span', { classe: `inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset whitespace-nowrap ${cor}`, texto });
-}
-
-function badgeStatus(p) {
-  const cores = {
-    'CONCLUIDO': 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-    'DECLINADO': 'bg-red-50 text-red-700 ring-red-200',
-    'EM ANDAMENTO': 'bg-blue-50 text-blue-700 ring-blue-200'
-  };
-  return badge(p.status || '-', cores[statusDe(p)] || 'bg-slate-50 text-slate-600 ring-slate-200');
-}
-
-function badgeRealizacao(valor) {
-  if (!temNumero(valor)) return el('span', { classe: 'text-slate-400', texto: '-' });
-  const n = Number(valor);
-  const cor = n >= 1 ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-    : n >= 0.6 ? 'bg-amber-50 text-amber-700 ring-amber-200'
-      : 'bg-red-50 text-red-700 ring-red-200';
-  return badge(fmtPct(n, 0), cor);
-}
-
-function linhaProjeto(p) {
-  const balanco = calcularBalancoCusto(p.custo_planejado, p.custo_executado);
-  const td = (classe, filhos) => el('td', { classe: `px-3 py-3 align-middle ${classe}` }, filhos);
-  const atraso = statusDe(p) === 'EM ANDAMENTO' && !p.entrega_executada ? diffDias(p.entrega_planejada, hojeISO()) : null;
-
-  const botao = (acao, rotulo, cor) => el('button', {
-    type: 'button', 'data-acao': acao, 'data-id': p.id, texto: rotulo,
-    'aria-label': `${rotulo} ${p.nome_projeto || 'projeto'}`,
-    classe: `px-2 py-1 rounded-md text-xs font-medium ${cor}`
-  });
-
-  return el('tr', { classe: 'group hover:bg-slate-50' }, [
-    td('font-medium text-slate-700 tabular-nums', p.item_codigo ?? '-'),
-    td('text-slate-600', p.unidade || '-'),
-    td('', badgeStatus(p)),
-    td('font-medium max-w-[11rem] break-words', p.cliente || '-'),
-    td('min-w-[15rem] max-w-[22rem] break-words', [
-      el('div', { classe: 'font-medium text-slate-900', texto: p.nome_projeto || '-' }),
-      el('div', { classe: 'text-xs text-slate-500', texto: [`Molde: ${p.molde_produtos || '-'}`, p.tipo_projeto].filter(Boolean).join(' · ') })
-    ]),
-    td('max-w-[8rem] break-words', p.responsavel_npi || '-'),
-    td('text-right tabular-nums whitespace-nowrap', fmtMoeda(p.custo_planejado)),
-    td('text-right tabular-nums whitespace-nowrap', fmtMoeda(p.custo_executado)),
-    td(`text-right tabular-nums whitespace-nowrap font-medium ${balanco >= 0 ? 'text-emerald-600' : 'text-red-600'}`, fmtMoeda(balanco)),
-    td('text-center tabular-nums whitespace-nowrap', [
-      el('div', { texto: fmtDataBR(p.entrega_planejada) }),
-      atraso > 0 && el('div', { classe: 'text-xs font-medium text-red-600', texto: `${atraso} d em atraso` })
-    ]),
-    td('text-center', badgeRealizacao(p.realizacao_pct)),
-    td('text-center whitespace-nowrap sticky right-0 bg-white group-hover:bg-slate-50 border-l border-slate-100', [
-      pode('editar') && botao('editar', 'Editar', 'text-blue-700 hover:bg-blue-50'),
-      pode('excluir') && botao('excluir', 'Excluir', 'text-red-600 hover:bg-red-50')
-    ])
-  ]);
-}
-
-function renderizarTabela(erro) {
-  const tbody = $('tabela-projetos-body');
-  if (typeof erro === 'string') {
-    tbody.replaceChildren(linhaMensagem('Não foi possível carregar os projetos.', erro, { nome: 'tentar-novamente', rotulo: 'Tentar novamente' }));
-    return;
-  }
-
-  atualizarIndicadoresOrdenacao();
-  const filtrados = obterProjetosFiltrados();
-  const filtrando = Boolean(
-    $('filtro-busca').value.trim() ||
-    $('filtro-unidade').value ||
-    $('filtro-status').value ||
-    $('filtro-responsavel').value ||
-    $('filtro-data-inicio').value ||
-    $('filtro-data-fim').value
-  );
-
-  $('contagem-filtro').textContent = filtrando
-    ? `${filtrados.length} de ${projetosCache.length} projetos`
-    : `${projetosCache.length} projetos`;
-  $('btn-limpar-filtros').classList.toggle('hidden', !filtrando);
-  $('btn-exportar-csv').disabled = !filtrados.length;
-  $('btn-exportar-excel').disabled = !filtrados.length;
-
-  if (!filtrados.length) {
-    tbody.replaceChildren(filtrando
-      ? linhaMensagem('Nenhum projeto corresponde aos filtros.', 'Ajuste a busca ou limpe os filtros.', { nome: 'limpar', rotulo: 'Limpar filtros' })
-      : linhaMensagem('Nenhum projeto cadastrado ainda.', 'Use a aba "+ Novo Projeto" para começar.'));
-    return;
-  }
-
-  tbody.replaceChildren(...filtrados.map(linhaProjeto));
-}
-
-function celulaCSV(valor) {
-  let texto;
-  if (typeof valor === 'number') {
-    texto = String(valor).replace('.', ',');
-  } else {
-    texto = String(valor ?? '');
-    if (/^[\t\r ]*[=+\-@]/.test(texto)) texto = `'${texto}`;
-  }
-  return `"${texto.replace(/"/g, '""')}"`;
-}
-
-function exportarCSV() {
-  const lista = obterProjetosFiltrados();
-  if (!usuarioAtual || !lista.length) {
-    mostrarToast('Não há projetos para exportar com os filtros atuais.', 'aviso');
-    return;
-  }
-
-  const data = v => (v ? fmtDataBR(v) : '');
-  const colunas = [
-    ['Item', p => p.item_codigo],
-    ['Unidade', p => p.unidade],
-    ['Status', p => p.status],
-    ['Cliente', p => p.cliente],
-    ['Projeto', p => p.nome_projeto],
-    ['Molde/Produto', p => p.molde_produtos],
-    ['Tipo', p => p.tipo_projeto],
-    ['Responsável NPI', p => p.responsavel_npi],
-    ['Custo Planejado (R$)', p => toNumero(p.custo_planejado)],
-    ['Custo Executado (R$)', p => toNumero(p.custo_executado)],
-    ['Balanço (R$)', p => calcularBalancoCusto(p.custo_planejado, p.custo_executado)],
-    ['Entrega Planejada', p => data(p.entrega_planejada)],
-    ['Entrega Executada', p => data(p.entrega_executada)],
-    ['Realização (%)', p => (temNumero(p.realizacao_pct) ? +(Number(p.realizacao_pct) * 100).toFixed(2) : '')]
-  ];
-
-  const linhas = [
-    colunas.map(([titulo]) => celulaCSV(titulo)).join(';'),
-    ...lista.map(p => colunas.map(([, obter]) => celulaCSV(obter(p))).join(';'))
-  ];
-
-  const blob = new Blob(['\uFEFF' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = el('a', { href: url, download: `npi-projetos-${hojeISO()}.csv` });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  mostrarToast(`${lista.length} projeto(s) exportado(s).`, 'sucesso');
-}
-
-async function exportarExcel() {
-  const lista = obterProjetosFiltrados();
-  if (!usuarioAtual || !lista.length) {
-    mostrarToast('Não há projetos para exportar.', 'aviso');
-    return;
-  }
-  if (typeof ExcelJS === 'undefined') {
-    mostrarToast('Biblioteca ExcelJS não carregada. Recarregue a página.', 'erro');
-    return;
-  }
-
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'NPI Control';
-  wb.created = new Date();
-
-  const ws = wb.addWorksheet('Projetos NPI', {
-    views: [{ state: 'frozen', ySplit: 4 }],
-    pageSetup: {
-      paperSize: 9,
-      orientation: 'landscape',
-      fitToPage: true,
-      fitToWidth: 1,
-      fitToHeight: 0,
-      margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }
-    }
-  });
-
-  ws.mergeCells('A1:L1');
-  const titulo = ws.getCell('A1');
-  titulo.value = 'NPI CONTROL - GESTÃO DE NOVOS PRODUTOS (FASE 01)';
-  titulo.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
-  titulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
-  titulo.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-  ws.getRow(1).height = 28;
-
-  ws.mergeCells('A2:L2');
-  const subtitulo = ws.getCell('A2');
-  subtitulo.value = `Gerado em ${fmtDataBR(hojeISO())} · ${lista.length} projeto(s) · Por: ${usuarioAtual.email}`;
-  subtitulo.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF475569' } };
-  subtitulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-  subtitulo.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-  ws.getRow(2).height = 18;
-  ws.getRow(3).height = 8;
-
-  const colunas = [
-    { header: 'ITEM', width: 7, align: 'center' },
-    { header: 'UNIDADE', width: 10, align: 'center' },
-    { header: 'STATUS', width: 15, align: 'center' },
-    { header: 'CLIENTE', width: 15, align: 'left' },
-    { header: 'PROJETO', width: 32, align: 'left' },
-    { header: 'MOLDE / PRODUTO', width: 18, align: 'left' },
-    { header: 'RESP. NPI', width: 14, align: 'left' },
-    { header: 'PLANEJADO (R$)', width: 16, align: 'right' },
-    { header: 'EXECUTADO (R$)', width: 16, align: 'right' },
-    { header: 'BALANÇO (R$)', width: 16, align: 'right' },
-    { header: 'ENTREGA PLAN.', width: 14, align: 'center' },
-    { header: 'REALIZ. (%)', width: 12, align: 'center' }
-  ];
-
-  const headerRow = ws.getRow(4);
-  headerRow.height = 24;
-  colunas.forEach((col, i) => {
-    const cell = headerRow.getCell(i + 1);
-    cell.value = col.header;
-    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } };
-    cell.alignment = { vertical: 'middle', horizontal: col.align, wrapText: true };
-    cell.border = {
-      top: { style: 'thin', color: { argb: 'FF1D4ED8' } },
-      bottom: { style: 'medium', color: { argb: 'FF1E3A8A' } },
-      left: { style: 'thin', color: { argb: 'FF1D4ED8' } },
-      right: { style: 'thin', color: { argb: 'FF1D4ED8' } }
-    };
-    ws.getColumn(i + 1).width = col.width;
-  });
-
-  const bordaFina = {
-    top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-    bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-    left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-    right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
-  };
-
-  lista.forEach((p, idx) => {
-    const rowNum = 5 + idx;
-    const row = ws.getRow(rowNum);
-    const balanco = calcularBalancoCusto(p.custo_planejado, p.custo_executado);
-    const dtPlan = parseDataISO(p.entrega_planejada);
-
-    const valores = [
-      temNumero(p.item_codigo) ? Number(p.item_codigo) : '',
-      p.unidade || '',
-      p.status || '',
-      p.cliente || '',
-      p.nome_projeto || '',
-      p.molde_produtos || '',
-      p.responsavel_npi || '',
-      toNumero(p.custo_planejado),
-      toNumero(p.custo_executado),
-      balanco,
-      dtPlan ? new Date(dtPlan.ano, dtPlan.mes - 1, dtPlan.dia) : '',
-      temNumero(p.realizacao_pct) ? Number(p.realizacao_pct) : ''
-    ];
-
-    valores.forEach((val, i) => {
-      const cell = row.getCell(i + 1);
-      cell.value = val;
-      cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF0F172A' } };
-      cell.alignment = { vertical: 'middle', horizontal: colunas[i].align, wrapText: i === 4 || i === 5 };
-      cell.border = bordaFina;
-      if (idx % 2 === 1) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-      }
-      if (i === 7 || i === 8 || i === 9) cell.numFmt = 'R$ #,##0.00';
-      if (i === 9) cell.font = { ...cell.font, bold: true, color: { argb: balanco >= 0 ? 'FF059669' : 'FFDC2626' } };
-      if (i === 10 && val instanceof Date) cell.numFmt = 'dd/mm/yyyy';
-      if (i === 11 && typeof val === 'number') cell.numFmt = '0%';
-    });
-  });
-
-  const ultimaDados = 4 + lista.length;
-  const totalRowNum = ultimaDados + 1;
-  const totalRow = ws.getRow(totalRowNum);
-  totalRow.height = 22;
-
-  ws.mergeCells(`A${totalRowNum}:G${totalRowNum}`);
-  const lblTotal = totalRow.getCell(1);
-  lblTotal.value = 'TOTAIS';
-  lblTotal.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
-  lblTotal.alignment = { vertical: 'middle', horizontal: 'right' };
-
-  [8, 9, 10].forEach(colIdx => {
-    const colLetra = ws.getColumn(colIdx).letter;
-    const cell = totalRow.getCell(colIdx);
-    cell.value = { formula: `SUM(${colLetra}5:${colLetra}${ultimaDados})` };
-    cell.numFmt = 'R$ #,##0.00';
-    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
-    cell.alignment = { vertical: 'middle', horizontal: 'right' };
-  });
-
-  const mediaReal = totalRow.getCell(12);
-  mediaReal.value = { formula: `IFERROR(AVERAGE(L5:L${ultimaDados}),0)` };
-  mediaReal.numFmt = '0.0%';
-  mediaReal.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF1D4ED8' } };
-  mediaReal.alignment = { vertical: 'middle', horizontal: 'center' };
-
-  for (let i = 1; i <= 12; i++) {
-    const c = totalRow.getCell(i);
-    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
-    c.border = { top: { style: 'medium', color: { argb: 'FF1E3A8A' } }, bottom: { style: 'double', color: { argb: 'FF1E3A8A' } } };
-  }
-
-  ws.pageSetup.printTitlesRow = '1:4';
-
-  const buffer = await wb.xlsx.writeBuffer();
-  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-  const url = URL.createObjectURL(blob);
-  const link = el('a', { href: url, download: `NPI-Control-${hojeISO()}.xlsx` });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  mostrarToast(`Excel exportado com ${lista.length} projeto(s).`, 'sucesso');
-}
-
-/* ------------------------------------------------------------------ */
-/* Formulário                                                          */
-/* ------------------------------------------------------------------ */
-
-function atualizarPreviaFormulario() {
-  const plan = $('f-custo-plan').value;
-  const exec = $('f-custo-exec').value;
-  const balanco = calcularBalancoCusto(plan, exec);
-  const desvio = calcularDesvioPct(exec, plan);
-  const semDados = !toNumero(plan) && !toNumero(exec);
-
-  const [texto, cor] = semDados ? ['Informe os custos para ver o balanço.', 'border-slate-200 bg-slate-50 text-slate-500']
-    : balanco > 0 ? [`Economia de ${fmtMoeda(balanco)}`, 'border-emerald-200 bg-emerald-50 text-emerald-700']
-      : balanco < 0 ? [`Estouro de ${fmtMoeda(-balanco)}`, 'border-red-200 bg-red-50 text-red-700']
-        : ['Exatamente no orçamento', 'border-slate-200 bg-slate-50 text-slate-700'];
-
-  $('previa-balanco').textContent = desvio === null || semDados ? texto : `${texto} (${desvio > 0 ? '+' : ''}${fmtPct(desvio)} sobre o planejado)`;
-  $('previa-custo').className = `rounded-lg border px-4 py-3 ${cor}`;
-
-  const atraso = diffDias($('f-dt-e-plan').value, $('f-dt-e-exec').value);
-  const concluido = $('f-status').value === 'CONCLUIDO';
-  let prazo;
-  if (atraso !== null) {
-    const situacao = atraso > 0 ? `${atraso} dia(s) de atraso` : atraso < 0 ? `${-atraso} dia(s) adiantado` : 'no prazo';
-    prazo = `${situacao} · realização prevista ${fmtPct(calcularRealizacaoPct(atraso), 0)}`;
-  } else if (concluido) {
-    prazo = 'Projeto concluído sem as duas datas de entrega: ficará fora da realização.';
-  } else {
-    prazo = 'Informe as entregas planejada e executada.';
-  }
-  $('previa-prazo').textContent = prazo;
-}
-
-function definirSelect(id, valor) {
-  const select = $(id);
-  select.querySelectorAll('option[data-extra]').forEach(o => o.remove());
-  const existente = [...select.options].find(o => normalizarTexto(o.value) === normalizarTexto(valor));
-  if (!existente) select.append(el('option', { value: valor ?? '', texto: valor || '(não informado)', 'data-extra': '1' }));
-  select.value = existente ? existente.value : (valor ?? '');
-}
-
-function lerNumero(id) {
-  const valor = $(id).value;
-  return temNumero(valor) ? Number(valor) : 0;
-}
-
-async function salvarProjeto(e) {
-  e.preventDefault();
-  const feedback = $('form-feedback');
-  const botao = $('btn-salvar');
-  const id = $('edit-id').value;
-
-  if (!pode(id ? 'editar' : 'criar')) {
-    mostrarToast('Seu perfil não tem permissão para salvar projetos.', 'erro');
-    return;
-  }
-
-  const texto = campo => $(campo).value.trim();
-  const itemAuto = id ? Number($('f-item').value) : proximoItemCodigo();
-
-  const payload = {
-    item_codigo: itemAuto,
-    unidade: $('f-unidade').value,
-    status: $('f-status').value,
-    cliente: texto('f-cliente').toUpperCase(),
-    responsavel_npi: texto('f-resp').toUpperCase() || null,
-    tipo_projeto: $('f-tipo').value || null,
-    nome_projeto: texto('f-nome').toUpperCase(),
-    nnp: texto('f-nnp').toUpperCase() || null,
-    molde_produtos: texto('f-molde').toUpperCase() || null,
-    custo_planejado: arredondarMoeda(lerNumero('f-custo-plan')),
-    custo_executado: arredondarMoeda(lerNumero('f-custo-exec')),
-    data_emissao_cronograma: $('f-dt-emissao').value || null,
-    kickoff_planejado: $('f-dt-k-plan').value || null,
-    kickoff_executado: $('f-dt-k-exec').value || null,
-    entrega_planejada: $('f-dt-e-plan').value || null,
-    entrega_executada: $('f-dt-e-exec').value || null,
-    notas: notasAtuais.length ? notasAtuais.join('\n') : null,
-    anexos: anexosAtuais
-  };
-
-  if (!payload.cliente || !payload.nome_projeto) {
-    feedback.textContent = 'Preencha o cliente e o nome do projeto.';
-    feedback.className = 'text-sm text-red-600';
-    return;
-  }
-
-  botao.disabled = true;
-  feedback.textContent = 'Salvando...';
-  feedback.className = 'text-sm text-slate-500';
-
-  try {
-    const tabela = supabaseClient.from('projetos_engenharia');
-    const { data, error } = id
-      ? await tabela.update(payload).eq('id', id).select('id')
-      : await tabela.insert([payload]).select('id');
-    if (error) throw error;
-    if (!data?.length) throw new Error('Nada foi salvo. Seu perfil pode não ter permissão ou o projeto foi removido.');
-
-    resetarFormulario();
-    mostrarToast(id ? 'Projeto atualizado com sucesso!' : 'Projeto cadastrado com sucesso!', 'sucesso');
-    await carregarTudo();
-  } catch (err) {
-    console.error(err);
-    feedback.textContent = `Erro ao salvar: ${mensagemErro(err)}`;
-    feedback.className = 'text-sm text-red-600';
-    mostrarToast(`Erro ao salvar. ${mensagemErro(err)}`, 'erro');
-  } finally {
-    botao.disabled = false;
-  }
-}
-
-async function editarProjeto(id) {
-  if (!pode('editar')) return;
-
-  const { data: p, error } = await consultar(
-    supabaseClient.from('projetos_engenharia').select('*').eq('id', id).maybeSingle()
-  );
-  if (!usuarioAtual) return;
-  if (error || !p) {
-    mostrarToast(`Não foi possível abrir o projeto. ${error ? mensagemErro(error) : 'Ele pode ter sido removido.'}`, 'erro');
-    return;
-  }
-
-  resetarFormulario();
-  $('edit-id').value = p.id;
-  $('f-item').value = p.item_codigo ?? '';
-  definirSelect('f-unidade', p.unidade);
-  definirSelect('f-status', p.status);
-  definirSelect('f-tipo', p.tipo_projeto);
-  $('f-cliente').value = (p.cliente ?? '').toUpperCase();
-  $('f-resp').value = (p.responsavel_npi ?? '').toUpperCase();
-  $('f-nome').value = (p.nome_projeto ?? '').toUpperCase();
-  $('f-nnp').value = (p.nnp ?? '').toUpperCase();
-  $('f-molde').value = (p.molde_produtos ?? '').toUpperCase();
-  $('f-custo-plan').value = p.custo_planejado ?? 0;
-  $('f-custo-exec').value = p.custo_executado ?? 0;
-  const data = v => (parseDataISO(v) ? String(v).slice(0, 10) : '');
-  $('f-dt-emissao').value = data(p.data_emissao_cronograma);
-  $('f-dt-k-plan').value = data(p.kickoff_planejado);
-  $('f-dt-k-exec').value = data(p.kickoff_executado);
-  $('f-dt-e-plan').value = data(p.entrega_planejada);
-  $('f-dt-e-exec').value = data(p.entrega_executada);
-
-  notasAtuais = p.notas ? String(p.notas).split(/\r?\n/).map(n => n.trim()).filter(Boolean) : [];
-  renderizarNotas();
-
-  anexosAtuais = Array.isArray(p.anexos) ? [...p.anexos] : [];
-  renderizarAnexos();
-
-  $('form-titulo').textContent = `Editando: ${p.nome_projeto ?? ''}`;
-  $('btn-cancelar-edicao').classList.remove('hidden');
-  $('btn-salvar').textContent = 'Atualizar Projeto';
-  atualizarPreviaFormulario();
-  irParaAba('cadastro');
-}
-
-function resetarFormulario() {
-  $('form-projeto').reset();
-  $('form-projeto').querySelectorAll('option[data-extra]').forEach(o => o.remove());
-  $('edit-id').value = '';
-  $('f-item').value = proximoItemCodigo();
-  $('form-titulo').textContent = 'Cadastrar Novo Projeto';
-  $('btn-cancelar-edicao').classList.add('hidden');
-  $('btn-salvar').textContent = 'Salvar Projeto';
-  $('form-feedback').textContent = '';
-  notasAtuais = [];
-  renderizarNotas();
-  anexosAtuais = [];
-  renderizarAnexos();
-  atualizarPreviaFormulario();
-}
-
-async function excluirProjeto(id) {
-  if (!pode('excluir')) {
-    mostrarToast('Seu perfil não permite excluir projetos.', 'erro');
-    return;
-  }
-  const projeto = projetosCache.find(p => String(p.id) === String(id));
-  if (!projeto) return;
-
-  const ok = await confirmar({
-    titulo: 'Excluir projeto?',
-    mensagem: `"${projeto.nome_projeto}" será removido permanentemente. Essa ação não pode ser desfeita.`,
-    textoConfirmar: 'Excluir'
-  });
-  if (!ok || !pode('excluir')) return;
-
-  try {
-    const { data, error } = await supabaseClient.from('projetos_engenharia').delete().eq('id', id).select('id');
-    if (error) throw error;
-    if (!data?.length) throw new Error('Nada foi excluído. Seu perfil pode não ter permissão ou o projeto já foi removido.');
-
-    if ($('edit-id').value === String(id)) resetarFormulario();
-    mostrarToast('Projeto excluído.', 'sucesso');
-    await carregarTudo();
-  } catch (err) {
-    console.error(err);
-    mostrarToast(`Erro ao excluir. ${mensagemErro(err)}`, 'erro');
-  }
-}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>NPI Control - Indicador de Novos Produtos</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232563eb'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='12' font-weight='bold' fill='white' text-anchor='middle'%3ENPI%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Versões fixas com verificação de integridade. Ao atualizar a versão, atualize o hash. -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.4/dist/chart.umd.min.js"
+          integrity="sha384-QNblkbyxBIEDBeWMlGbRmPym07awAt0w3j/IL6gBfgQ85NJYarUUYonyyUpT8zPS" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
+          integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen font-sans antialiased">
+
+  <!-- Header + navegação -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <img src="logo.png" alt="Logo Tutiplast" class="h-9 w-auto object-contain shrink-0" onerror="this.style.display='none'" />
+        <div class="w-9 h-9 shrink-0 rounded-lg bg-blue-600 text-white text-xs font-bold flex items-center justify-center" aria-hidden="true">NPI</div>
+        <div class="min-w-0">
+          <h1 class="text-lg font-bold text-slate-900 tracking-tight leading-tight">NPI Control</h1>
+          <p class="text-xs text-slate-500 truncate">Indicador de Novos Produtos - Fase 01 (Custo &amp; Prazo)</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-full px-3 py-1" id="status-conexao" role="status">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span> <span>Aguardando login...</span>
+        </div>
+        <div class="hidden sm:flex items-center gap-2 border-l border-slate-200 pl-3">
+          <span id="info-usuario" class="text-sm font-medium text-slate-700 max-w-[12rem] truncate"></span>
+          <span id="badge-perfil" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200"></span>
+        </div>
+        <button type="button" id="btn-sair" class="hidden text-sm font-medium text-slate-600 hover:text-red-600 hover:bg-red-50 rounded-lg px-3 py-1.5">
+          Sair
+        </button>
+      </div>
+    </div>
+
+    <nav class="border-t border-slate-100" aria-label="Seções">
+      <div class="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-6 overflow-x-auto" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-tab="dashboard" class="tab-btn py-3 text-sm font-medium border-b-2 border-blue-600 text-blue-700 hover:text-slate-900 whitespace-nowrap">
+          Dashboard / Indicadores
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="consolidacao" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-900 whitespace-nowrap">
+          Consolidação &amp; Métricas
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="projetos" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-900 whitespace-nowrap">
+          Gestão de Projetos (Base)
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="cadastro" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-900 whitespace-nowrap">
+          + Novo Projeto
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ABA 1: DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Projetos Totais</p>
+          <p class="text-3xl font-bold text-slate-900 mt-2 tabular-nums" id="kpi-total">0</p>
+          <div class="flex h-1.5 mt-3 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
+            <div id="kpi-barra-concluido" class="bg-emerald-500" style="width:0"></div>
+            <div id="kpi-barra-andamento" class="bg-blue-500" style="width:0"></div>
+            <div id="kpi-barra-declinado" class="bg-red-400" style="width:0"></div>
+          </div>
+          <p class="text-xs text-slate-500 mt-2" id="kpi-status-detalhe">-</p>
+        </article>
+
+        <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Realização Média (Prazo)</p>
+          <p class="text-3xl font-bold text-blue-600 mt-2 tabular-nums" id="kpi-realizacao">-</p>
+          <div class="h-1.5 mt-3 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
+            <div id="kpi-barra-realizacao" class="h-full bg-blue-500" style="width:0"></div>
+          </div>
+          <p class="text-xs text-slate-500 mt-2">Concluídos com data · indicador mensal vs. mês anterior:</p>
+          <div id="kpi-tendencia" class="flex flex-wrap gap-1 mt-1"></div>
+        </article>
+
+        <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Custo Planejado Total</p>
+          <p class="text-2xl font-bold text-slate-900 mt-2 tabular-nums" id="kpi-plan">R$ 0,00</p>
+          <div class="h-1.5 mt-3 rounded-full overflow-hidden bg-slate-100" aria-hidden="true">
+            <div id="kpi-barra-exec" class="h-full bg-blue-500" style="width:0"></div>
+          </div>
+          <p class="text-xs text-slate-500 mt-2" id="kpi-exec">Executado: R$ 0,00</p>
+        </article>
+
+        <article class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">Balanço de Custos</p>
+          <p class="text-2xl font-bold mt-2 tabular-nums" id="kpi-balanco">R$ 0,00</p>
+          <p class="mt-2"><span id="kpi-selo-balanco"></span></p>
+          <p class="text-xs text-slate-500 mt-2">Planejado - Executado (inclui projetos em andamento)</p>
+        </article>
+      </div>
+
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="text-base font-semibold text-slate-900">Indicadores mensais de <span class="rotulo-ano"></span></h2>
+        <label class="flex items-center gap-2 text-sm text-slate-600">Ano
+          <select class="filtro-ano bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-sm font-semibold text-slate-800 mb-3">Resultados de Prazo (Matriz vs Filial)</h3>
+          <div class="h-72 relative">
+            <canvas id="chart-prazo" role="img" aria-label="Gráfico de linhas dos resultados de prazo por mês"></canvas>
+            <p id="chart-prazo-vazio" class="hidden absolute inset-0 flex items-center justify-center text-sm text-slate-400">Sem indicadores para este ano.</p>
+          </div>
+        </div>
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h3 class="text-sm font-semibold text-slate-800 mb-3">Resultados de Custos (Matriz vs Filial)</h3>
+          <div class="h-72 relative">
+            <canvas id="chart-custos" role="img" aria-label="Gráfico de barras dos resultados de custos por mês"></canvas>
+            <p id="chart-custos-vazio" class="hidden absolute inset-0 flex items-center justify-center text-sm text-slate-400">Sem indicadores para este ano.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 2: CONSOLIDAÇÃO -->
+    <section id="tab-consolidacao" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+          <h2 class="text-sm font-semibold text-slate-800 mb-1">Tabela Realização</h2>
+          <p class="text-xs text-slate-500 mb-4">Média de realização (%) dos projetos concluídos por unidade (todos os anos)</p>
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+              <tr>
+                <th class="px-4 py-2">Unidade</th>
+                <th class="px-4 py-2 text-center">Concluídos c/ Data</th>
+                <th class="px-4 py-2 text-right">Média de Realização (%)</th>
+              </tr>
+            </thead>
+            <tbody id="tabela-realizacao-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+          <h2 class="text-sm font-semibold text-slate-800 mb-1">Métricas de Realização</h2>
+          <p class="text-xs text-slate-500 mb-4">Regra aplicada por dias de atraso na entrega</p>
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+              <tr>
+                <th class="px-4 py-2">Dias de Atraso</th>
+                <th class="px-4 py-2 text-right">Pontuação (%)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">
+              <tr><td class="px-4 py-2">&le; 0 dias (no prazo ou adiantado)</td><td class="px-4 py-2 text-right font-semibold text-emerald-600">100%</td></tr>
+              <tr><td class="px-4 py-2">1 a 10 dias</td><td class="px-4 py-2 text-right font-semibold">80%</td></tr>
+              <tr><td class="px-4 py-2">11 a 20 dias</td><td class="px-4 py-2 text-right font-semibold">60%</td></tr>
+              <tr><td class="px-4 py-2">21 a 30 dias</td><td class="px-4 py-2 text-right font-semibold">40%</td></tr>
+              <tr><td class="px-4 py-2">&gt; 30 dias (mínimo)</td><td class="px-4 py-2 text-right font-semibold text-red-600">30%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <h2 class="text-sm font-semibold text-slate-800 mb-1">Tabela Custos (por Responsável e Unidade)</h2>
+        <p class="text-xs text-slate-500 mb-4">Concluídos e declinados (todos os anos). Desvio = (Executado - Programado) ÷ Programado: positivo indica estouro.</p>
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+            <tr>
+              <th class="px-4 py-2">Responsável / Unidade</th>
+              <th class="px-4 py-2 text-right">Exec. (Concluído)</th>
+              <th class="px-4 py-2 text-right">Exec. (Declinado)</th>
+              <th class="px-4 py-2 text-right">Soma Exec.</th>
+              <th class="px-4 py-2 text-right">Prog. (Concluído)</th>
+              <th class="px-4 py-2 text-right">Prog. (Declinado)</th>
+              <th class="px-4 py-2 text-right">Soma Prog.</th>
+              <th class="px-4 py-2 text-right">Desvio (%)</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-custos-body" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+
+      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <div class="flex items-start justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-800 mb-1">Soma de Custos (Concluídos por Mês) - <span class="rotulo-ano"></span></h2>
+            <p class="text-xs text-slate-500">Custos de implantação executados conforme o mês de entrega executada</p>
+          </div>
+          <label class="flex items-center gap-2 text-sm text-slate-600">Ano
+            <select class="filtro-ano bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+          </label>
+        </div>
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-100 text-slate-600 uppercase text-xs">
+            <tr>
+              <th class="px-4 py-2">Mês</th>
+              <th class="px-4 py-2 text-right">Matriz</th>
+              <th class="px-4 py-2 text-right">Filial</th>
+              <th class="px-4 py-2 text-right">Total Geral</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-soma-custos-body" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABA 3: GESTÃO DE PROJETOS -->
+    <section id="tab-projetos" class="tab-panel hidden space-y-4">
+      <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-wrap gap-3 items-center justify-between">
+          <div class="flex flex-wrap gap-3 grow">
+            <input type="search" id="filtro-busca" aria-label="Buscar" placeholder="Buscar projeto, cliente, molde ou responsável..." class="border border-slate-300 rounded-lg px-3 py-2 text-sm w-full sm:w-72 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <select id="filtro-unidade" aria-label="Unidade" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">Todas Unidades</option>
+              <option value="MATRIZ">MATRIZ</option>
+              <option value="FILIAL">FILIAL</option>
+            </select>
+            <select id="filtro-status" aria-label="Status" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">Todos Status</option>
+              <option value="EM ANDAMENTO">EM ANDAMENTO</option>
+              <option value="CONCLUIDO">CONCLUIDO</option>
+              <option value="DECLINADO">DECLINADO</option>
+            </select>
+            <select id="filtro-responsavel" aria-label="Responsável" class="bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="">Todos Responsáveis</option>
+            </select>
+            <div class="flex items-center gap-1.5 text-xs text-slate-500">
+              <span>Entrega:</span>
+              <input type="date" id="filtro-data-inicio" aria-label="Entrega planejada a partir de" class="bg-white border border-slate-300 rounded-lg px-2 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <span>até</span>
+              <input type="date" id="filtro-data-fim" aria-label="Entrega planejada até" class="bg-white border border-slate-300 rounded-lg px-2 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btn-recarregar" class="text-sm bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-3 py-2 rounded-lg font-medium disabled:opacity-50">
+              Atualizar Lista
+            </button>
+            <button type="button" id="btn-exportar-csv" disabled class="text-sm bg-white border border-blue-600 text-blue-700 hover:bg-blue-50 px-3 py-2 rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed">
+              Exportar CSV
+            </button>
+            <button type="button" id="btn-exportar-excel" disabled class="text-sm bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg font-medium disabled:opacity-50 disabled:cursor-not-allowed">
+              Exportar Excel
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-slate-500">
+          <span id="contagem-filtro" aria-live="polite"></span>
+          <button type="button" id="btn-limpar-filtros" class="hidden font-medium text-blue-600 hover:underline">Limpar filtros</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="w-full min-w-[1180px] text-sm text-left">
+          <thead id="tabela-projetos-head" class="bg-slate-100 text-slate-600 uppercase text-xs whitespace-nowrap select-none">
+            <tr>
+              <th data-sort="item_codigo" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Item <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="unidade" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Unidade <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="status" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Status <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="cliente" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Cliente <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="nome_projeto" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Projeto / Molde <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="responsavel_npi" class="px-3 py-3 cursor-pointer hover:bg-slate-200">Resp. NPI <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="custo_planejado" class="px-3 py-3 text-right cursor-pointer hover:bg-slate-200">Planejado <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="custo_executado" class="px-3 py-3 text-right cursor-pointer hover:bg-slate-200">Executado <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="balanco" class="px-3 py-3 text-right cursor-pointer hover:bg-slate-200">Balanço <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="entrega_planejada" class="px-3 py-3 text-center cursor-pointer hover:bg-slate-200">Entrega Plan. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th data-sort="realizacao_pct" class="px-3 py-3 text-center cursor-pointer hover:bg-slate-200" title="Realização de prazo">Realiz. <span class="sort-ind ml-0.5 text-slate-400"></span></th>
+              <th class="px-3 py-3 text-center sticky right-0 bg-slate-100">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-projetos-body" class="divide-y divide-slate-200">
+            <tr><td colspan="12" class="text-center py-6 text-slate-400">Faça login para visualizar os projetos.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABA 4: CADASTRO / EDIÇÃO -->
+    <section id="tab-cadastro" class="tab-panel hidden">
+      <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm max-w-4xl mx-auto">
+        <div class="flex items-center justify-between gap-3 mb-6">
+          <h2 class="text-lg font-bold text-slate-900" id="form-titulo">Cadastrar Novo Projeto</h2>
+          <button type="button" id="btn-cancelar-edicao" class="hidden text-xs text-slate-500 hover:text-slate-800 underline">
+            Cancelar edição e criar novo
+          </button>
+        </div>
+
+        <form id="form-projeto" class="space-y-6 [&_input]:w-full [&_input]:border [&_input]:border-slate-300 [&_input]:rounded-lg [&_input]:px-3 [&_input]:py-2 [&_input]:text-sm [&_select]:w-full [&_select]:bg-white [&_select]:border [&_select]:border-slate-300 [&_select]:rounded-lg [&_select]:px-3 [&_select]:py-2 [&_select]:text-sm [&_label]:block [&_label]:text-xs [&_label]:font-medium [&_label]:text-slate-600 [&_label]:mb-1">
+          <input type="hidden" id="edit-id" />
+
+          <fieldset class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <legend class="text-sm font-semibold text-slate-800 mb-3">Identificação</legend>
+            <div>
+              <label for="f-item">Item / Código (Automático)</label>
+              <input type="number" id="f-item" readonly class="bg-slate-100 text-slate-500 cursor-not-allowed" title="Gerado automaticamente pelo sistema" />
+            </div>
+            <div>
+              <label for="f-unidade">Unidade *</label>
+              <select id="f-unidade" required>
+                <option value="FILIAL">FILIAL</option>
+                <option value="MATRIZ">MATRIZ</option>
+              </select>
+            </div>
+            <div>
+              <label for="f-status">Status *</label>
+              <select id="f-status" required>
+                <option value="EM ANDAMENTO">EM ANDAMENTO</option>
+                <option value="CONCLUIDO">CONCLUIDO</option>
+                <option value="DECLINADO">DECLINADO</option>
+              </select>
+            </div>
+            <div>
+              <label for="f-cliente">Cliente *</label>
+              <input type="text" id="f-cliente" required maxlength="120" class="uppercase" placeholder="Ex: HONDA, VISTEON..." />
+            </div>
+            <div>
+              <label for="f-resp">Responsável (NPI)</label>
+              <input type="text" id="f-resp" maxlength="80" class="uppercase" placeholder="Ex: DAVID, LUCIANA..." />
+            </div>
+            <div>
+              <label for="f-tipo">Tipo de Projeto</label>
+              <select id="f-tipo">
+                <option value="NOVO PRODUTO">NOVO PRODUTO</option>
+                <option value="NOVA VERSÃO">NOVA VERSÃO</option>
+                <option value="REPEAT MOLD">REPEAT MOLD</option>
+              </select>
+            </div>
+            <div class="md:col-span-2">
+              <label for="f-nome">Nome do Projeto *</label>
+              <input type="text" id="f-nome" required maxlength="200" class="uppercase" placeholder="Ex: CAPA CORRENTE - K62J" />
+            </div>
+            <div>
+              <label for="f-nnp">NNP</label>
+              <input type="text" id="f-nnp" maxlength="40" class="uppercase" placeholder="Ex: 065-25" />
+            </div>
+            <div class="md:col-span-3">
+              <label for="f-molde">Molde(s) / Produto(s)</label>
+              <input type="text" id="f-molde" maxlength="200" class="uppercase" placeholder="Ex: 110271" />
+            </div>
+          </fieldset>
+
+          <fieldset class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <legend class="text-sm font-semibold text-slate-800 mb-3">Custos</legend>
+            <div>
+              <label for="f-custo-plan">Custo Planejado (R$)</label>
+              <input type="number" step="0.01" min="0" id="f-custo-plan" value="0" inputmode="decimal" />
+            </div>
+            <div>
+              <label for="f-custo-exec">Custo Executado (R$)</label>
+              <input type="number" step="0.01" min="0" id="f-custo-exec" value="0" inputmode="decimal" />
+            </div>
+            <div id="previa-custo" class="md:col-span-2" aria-live="polite">
+              <p id="previa-balanco" class="text-sm font-semibold"></p>
+            </div>
+          </fieldset>
+
+          <fieldset class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <legend class="text-sm font-semibold text-slate-800 mb-3">Cronograma</legend>
+            <div>
+              <label for="f-dt-emissao">Emissão do Cronograma</label>
+              <input type="date" id="f-dt-emissao" />
+            </div>
+            <div>
+              <label for="f-dt-k-plan">Kickoff Planejado</label>
+              <input type="date" id="f-dt-k-plan" />
+            </div>
+            <div>
+              <label for="f-dt-k-exec">Kickoff Executado</label>
+              <input type="date" id="f-dt-k-exec" />
+            </div>
+            <div>
+              <label for="f-dt-e-plan">Entrega Planejada</label>
+              <input type="date" id="f-dt-e-plan" />
+            </div>
+            <div>
+              <label for="f-dt-e-exec">Entrega Executada</label>
+              <input type="date" id="f-dt-e-exec" />
+            </div>
+            <p id="previa-prazo" class="self-end text-xs text-slate-500 pb-2" aria-live="polite"></p>
+
+            <div class="md:col-span-3 space-y-2">
+              <label for="f-nota-input">Notas / Observações</label>
+              <div class="flex gap-2">
+                <input type="text" id="f-nota-input" maxlength="500" placeholder="Motivo de atraso, observações gerais..." class="bg-white" />
+                <button type="button" id="btn-add-nota" class="shrink-0 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium px-4 py-2 rounded-lg">
+                  Adicionar
+                </button>
+              </div>
+              <ul id="lista-notas" class="space-y-1.5"></ul>
+            </div>
+          </fieldset>
+
+          <fieldset class="space-y-4">
+            <legend class="text-sm font-semibold text-slate-800">Anexos (Documentos, Imagens e Links)</legend>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="border border-dashed border-slate-300 rounded-lg p-3 bg-slate-50">
+                <label for="f-anexo-arquivo">Enviar arquivo ou imagem</label>
+                <input type="file" id="f-anexo-arquivo" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv" class="bg-white" />
+                <p class="text-[11px] text-slate-400 mt-1">PDF, Excel, Word, PowerPoint ou imagens (máx. ~10 MB por arquivo)</p>
+              </div>
+
+              <div class="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2">
+                <label for="f-anexo-link">Adicionar link externo</label>
+                <div class="flex gap-2">
+                  <input type="url" id="f-anexo-link" placeholder="https://..." class="bg-white" />
+                  <input type="text" id="f-anexo-link-titulo" placeholder="Título (opcional)" class="bg-white max-w-[10rem]" />
+                  <button type="button" id="btn-add-link" class="shrink-0 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium px-3 py-2 rounded-lg">
+                    Adicionar
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <ul id="lista-anexos" class="space-y-2"></ul>
+          </fieldset>
+
+          <div class="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+            <button type="submit" id="btn-salvar" class="bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm px-6 py-2.5 rounded-lg disabled:opacity-50">
+              Salvar Projeto
+            </button>
+            <span id="form-feedback" class="text-sm" role="status"></span>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal de Login -->
+  <div id="modal-login" class="fixed inset-0 bg-slate-900/70 backdrop-blur-md z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-sm p-6 space-y-4">
+      <div>
+        <h2 class="text-lg font-bold text-slate-900">Acesso - NPI Control</h2>
+        <p class="text-xs text-slate-500">Entre com sua conta para acessar os indicadores</p>
+      </div>
+      <form id="form-login" class="space-y-3">
+        <div>
+          <label for="login-email" class="block text-xs font-medium text-slate-600 mb-1">E-mail</label>
+          <input type="email" id="login-email" required autocomplete="username" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div>
+          <label for="login-senha" class="block text-xs font-medium text-slate-600 mb-1">Senha</label>
+          <input type="password" id="login-senha" required autocomplete="current-password" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <p id="login-feedback" class="text-xs" role="status"></p>
+        <button type="submit" id="btn-entrar" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm py-2.5 rounded-lg disabled:opacity-50">
+          Entrar
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal de confirmação -->
+  <dialog id="modal-confirmacao" class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl p-0 shadow-xl backdrop:bg-slate-900/60" aria-labelledby="confirmacao-titulo" aria-describedby="confirmacao-mensagem">
+    <form method="dialog" class="p-6">
+      <h2 id="confirmacao-titulo" class="text-lg font-bold text-slate-900"></h2>
+      <p id="confirmacao-mensagem" class="text-sm text-slate-600 mt-2 break-words"></p>
+      <div class="flex justify-end gap-2 mt-6">
+        <button value="cancelar" autofocus class="text-sm font-medium px-4 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Cancelar</button>
+        <button value="ok" id="confirmacao-ok" class="text-sm font-medium px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Toasts -->
+  <div id="toasts" class="fixed bottom-4 right-4 z-[60] w-[calc(100%-2rem)] max-w-sm space-y-2 pointer-events-none" aria-live="polite"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/metrics.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
