@@ -828,8 +828,7 @@ function celulaCSV(valor) {
     texto = String(valor).replace('.', ',');
   } else {
     texto = String(valor ?? '');
-    if (/^[	
- ]*[=+\-@]/.test(texto)) texto = `'${texto}`;
+    if (/^[\t\r ]*[=+\-@]/.test(texto)) texto = `'${texto}`;
   }
   return `"${texto.replace(/"/g, '""')}"`;
 }
@@ -864,8 +863,7 @@ function exportarCSV() {
     ...lista.map(p => colunas.map(([, obter]) => celulaCSV(obter(p))).join(';'))
   ];
 
-  const blob = new Blob(['﻿' + linhas.join('
-')], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['\uFEFF' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = el('a', { href: url, download: `npi-projetos-${hojeISO()}.csv` });
   document.body.append(link);
