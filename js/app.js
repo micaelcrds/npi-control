@@ -1,5 +1,5 @@
 // js/app.js
-// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel e formulário.
+// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, anexos e formulário.
 // Nenhum dado vindo do banco é inserido via innerHTML: tudo passa por textContent.
 
 let projetosCache = [];
@@ -9,7 +9,9 @@ let chartCustosInstance = null;
 let anoSelecionado = null;
 let sequenciaCarga = 0;
 let ordenacao = { coluna: 'item_codigo', direcao: 'asc' };
+let anexosAtuais = [];
 
+const CAMPOS_UPPER = ['f-cliente', 'f-resp', 'f-nome', 'f-nnp', 'f-molde'];
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const UNIDADES = ['MATRIZ', 'FILIAL'];
 const CORES_UNIDADE = { MATRIZ: '#2563eb', FILIAL: '#d97706' };
@@ -132,6 +134,25 @@ function configurarEventos() {
   $('form-projeto').addEventListener('input', atualizarPreviaFormulario);
   $('form-projeto').addEventListener('change', atualizarPreviaFormulario);
 
+  // Caixa alta obrigatória nos campos de identificação
+  CAMPOS_UPPER.forEach(id => {
+    $(id).addEventListener('input', e => {
+      const pos = e.target.selectionStart;
+      e.target.value = e.target.value.toUpperCase();
+      try { e.target.setSelectionRange(pos, pos); } catch {}
+    });
+  });
+
+  // Anexos (upload e links)
+  $('f-anexo-arquivo').addEventListener('change', enviarArquivosAnexo);
+  $('btn-add-link').addEventListener('click', adicionarLinkAnexo);
+  $('lista-anexos').addEventListener('click', evento => {
+    const btn = evento.target.closest('button[data-remover-anexo]');
+    if (!btn) return;
+    anexosAtuais.splice(Number(btn.dataset.removerAnexo), 1);
+    renderizarAnexos();
+  });
+
   $('tabela-projetos-head').addEventListener('click', evento => {
     const th = evento.target.closest('th[data-sort]');
     if (!th) return;
@@ -170,6 +191,77 @@ function configurarEventos() {
   });
 
   atualizarPreviaFormulario();
+  renderizarAnexos();
+}
+
+/* ------------------------------------------------------------------ */
+/* Anexos                                                              */
+/* ------------------------------------------------------------------ */
+
+function renderizarAnexos() {
+  const ul = $('lista-anexos');
+  if (!anexosAtuais.length) {
+    ul.replaceChildren(el('li', { classe: 'text-xs text-slate-400', texto: 'Nenhum anexo adicionado a este projeto.' }));
+    return;
+  }
+
+  ul.replaceChildren(...anexosAtuais.map((a, idx) => {
+    const icone = a.tipo === 'link' ? 'LINK' : (a.tipo === 'imagem' ? 'IMG' : 'DOC');
+    const cor = a.tipo === 'link' ? 'bg-blue-50 text-blue-700' : (a.tipo === 'imagem' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700');
+
+    return el('li', { classe: 'flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm' }, [
+      el('div', { classe: 'flex items-center gap-2 min-w-0' }, [
+        el('span', { classe: `text-[10px] font-bold px-2 py-0.5 rounded ${cor}`, texto: icone }),
+        el('a', {
+          href: a.url,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          classe: 'text-blue-700 hover:underline truncate',
+          texto: a.nome || a.url
+        })
+      ]),
+      el('button', {
+        type: 'button',
+        'data-remover-anexo': idx,
+        classe: 'text-xs text-red-600 hover:underline shrink-0',
+        texto: 'Remover'
+      })
+    ]);
+  }));
+}
+
+function adicionarLinkAnexo() {
+  const url = $('f-anexo-link').value.trim();
+  const titulo = $('f-anexo-link-titulo').value.trim();
+  if (!url || !/^https?:\/\//i.test(url)) {
+    mostrarToast('Informe uma URL válida iniciando com http:// ou https://', 'aviso');
+    return;
+  }
+  anexosAtuais.push({ tipo: 'link', nome: titulo || url, url });
+  $('f-anexo-link').value = '';
+  $('f-anexo-link-titulo').value = '';
+  renderizarAnexos();
+}
+
+async function enviarArquivosAnexo(e) {
+  const arquivos = [...(e.target.files || [])];
+  if (!arquivos.length) return;
+
+  for (const arq of arquivos) {
+    const nomeLimpo = arq.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const caminho = `${Date.now()}-${nomeLimpo}`;
+    const { error } = await supabaseClient.storage.from('npi-anexos').upload(caminho, arq);
+    if (error) {
+      mostrarToast(`Erro ao enviar "${arq.name}": ${mensagemErro(error)}`, 'erro');
+      continue;
+    }
+    const { data } = supabaseClient.storage.from('npi-anexos').getPublicUrl(caminho);
+    const tipo = arq.type.startsWith('image/') ? 'imagem' : 'arquivo';
+    anexosAtuais.push({ tipo, nome: arq.name, url: data.publicUrl, caminho });
+  }
+  e.target.value = '';
+  renderizarAnexos();
+  mostrarToast('Anexo(s) carregado(s). Clique em Salvar/Atualizar Projeto para confirmar.', 'sucesso');
 }
 
 /* ------------------------------------------------------------------ */
@@ -736,7 +828,8 @@ function celulaCSV(valor) {
     texto = String(valor).replace('.', ',');
   } else {
     texto = String(valor ?? '');
-    if (/^[\t\r ]*[=+\-@]/.test(texto)) texto = `'${texto}`;
+    if (/^[	
+ ]*[=+\-@]/.test(texto)) texto = `'${texto}`;
   }
   return `"${texto.replace(/"/g, '""')}"`;
 }
@@ -771,7 +864,8 @@ function exportarCSV() {
     ...lista.map(p => colunas.map(([, obter]) => celulaCSV(obter(p))).join(';'))
   ];
 
-  const blob = new Blob(['\uFEFF' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['﻿' + linhas.join('
+')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = el('a', { href: url, download: `npi-projetos-${hojeISO()}.csv` });
   document.body.append(link);
@@ -1014,8 +1108,8 @@ async function salvarProjeto(e) {
     responsavel_npi: texto('f-resp').toUpperCase() || null,
     tipo_projeto: $('f-tipo').value || null,
     nome_projeto: texto('f-nome').toUpperCase(),
-    nnp: texto('f-nnp') || null,
-    molde_produtos: texto('f-molde') || null,
+    nnp: texto('f-nnp').toUpperCase() || null,
+    molde_produtos: texto('f-molde').toUpperCase() || null,
     custo_planejado: arredondarMoeda(lerNumero('f-custo-plan')),
     custo_executado: arredondarMoeda(lerNumero('f-custo-exec')),
     data_emissao_cronograma: $('f-dt-emissao').value || null,
@@ -1023,7 +1117,8 @@ async function salvarProjeto(e) {
     kickoff_executado: $('f-dt-k-exec').value || null,
     entrega_planejada: $('f-dt-e-plan').value || null,
     entrega_executada: $('f-dt-e-exec').value || null,
-    notas: texto('f-notas') || null
+    notas: texto('f-notas') || null,
+    anexos: anexosAtuais
   };
 
   if (!payload.cliente || !payload.nome_projeto) {
@@ -1075,11 +1170,11 @@ async function editarProjeto(id) {
   definirSelect('f-unidade', p.unidade);
   definirSelect('f-status', p.status);
   definirSelect('f-tipo', p.tipo_projeto);
-  $('f-cliente').value = p.cliente ?? '';
-  $('f-resp').value = p.responsavel_npi ?? '';
-  $('f-nome').value = p.nome_projeto ?? '';
-  $('f-nnp').value = p.nnp ?? '';
-  $('f-molde').value = p.molde_produtos ?? '';
+  $('f-cliente').value = (p.cliente ?? '').toUpperCase();
+  $('f-resp').value = (p.responsavel_npi ?? '').toUpperCase();
+  $('f-nome').value = (p.nome_projeto ?? '').toUpperCase();
+  $('f-nnp').value = (p.nnp ?? '').toUpperCase();
+  $('f-molde').value = (p.molde_produtos ?? '').toUpperCase();
   $('f-custo-plan').value = p.custo_planejado ?? 0;
   $('f-custo-exec').value = p.custo_executado ?? 0;
   const data = v => (parseDataISO(v) ? String(v).slice(0, 10) : '');
@@ -1089,6 +1184,8 @@ async function editarProjeto(id) {
   $('f-dt-e-plan').value = data(p.entrega_planejada);
   $('f-dt-e-exec').value = data(p.entrega_executada);
   $('f-notas').value = p.notas ?? '';
+  anexosAtuais = Array.isArray(p.anexos) ? [...p.anexos] : [];
+  renderizarAnexos();
 
   $('form-titulo').textContent = `Editando: ${p.nome_projeto ?? ''}`;
   $('btn-cancelar-edicao').classList.remove('hidden');
@@ -1106,6 +1203,8 @@ function resetarFormulario() {
   $('btn-cancelar-edicao').classList.add('hidden');
   $('btn-salvar').textContent = 'Salvar Projeto';
   $('form-feedback').textContent = '';
+  anexosAtuais = [];
+  renderizarAnexos();
   atualizarPreviaFormulario();
 }
 
