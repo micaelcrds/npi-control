@@ -1,5 +1,5 @@
 // js/app.js
-// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos, histórico DE/PARA, visualização somente leitura, trava por dono e alteração de senha.
+// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos, histórico DE/PARA, excluídos, visualização somente leitura, trava por dono e alteração de senha.
 // Nenhum dado vindo do banco é inserido via innerHTML: tudo passa por textContent.
 
 let projetosCache = [];
@@ -22,7 +22,8 @@ const TITULOS_ABAS = {
   dashboard: 'Geral',
   consolidacao: 'Consolidação & Métricas',
   projetos: 'Gestão de Projetos',
-  cadastro: 'Novo Projeto'
+  cadastro: 'Novo Projeto',
+  excluidos: 'Projetos Excluídos'
 };
 
 const ROTULOS_CAMPOS = {
@@ -148,6 +149,9 @@ function configurarAbas() {
       if (tituloPagina && TITULOS_ABAS[target]) {
         tituloPagina.textContent = TITULOS_ABAS[target];
       }
+      if (target === 'excluidos' && usuarioAtual) {
+        carregarExcluidos();
+      }
     });
   });
 }
@@ -168,6 +172,7 @@ function configurarEventos() {
   $('btn-exportar-csv').addEventListener('click', exportarCSV);
   $('btn-exportar-excel').addEventListener('click', exportarExcel);
   $('btn-recarregar').addEventListener('click', carregarTudo);
+  $('btn-recarregar-excluidos')?.addEventListener('click', carregarExcluidos);
   $('form-projeto').addEventListener('submit', salvarProjeto);
   $('btn-cancelar-edicao').addEventListener('click', resetarFormulario);
   $('form-projeto').addEventListener('input', atualizarPreviaFormulario);
@@ -296,7 +301,7 @@ function configurarEventos() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Histórico DE/PARA                                                   */
+/* Histórico DE/PARA e Excluídos (Lixeira / Auditoria)                 */
 /* ------------------------------------------------------------------ */
 
 async function carregarHistorico(projetoId) {
@@ -343,6 +348,66 @@ async function carregarHistorico(projetoId) {
       el('td', { classe: 'px-3 py-2 font-semibold text-slate-800', texto: ROTULOS_CAMPOS[h.campo] || h.campo }),
       el('td', { classe: 'px-3 py-2 text-rose-700 bg-rose-50/40 break-words max-w-[14rem]', texto: h.valor_anterior ?? '-' }),
       el('td', { classe: 'px-3 py-2 text-emerald-700 bg-emerald-50/40 break-words max-w-[14rem]', texto: h.valor_novo ?? '-' })
+    ]);
+  }));
+}
+
+async function carregarExcluidos() {
+  const tbody = $('tabela-excluidos-body');
+  const contagem = $('excluidos-contagem');
+  if (!tbody) return;
+
+  tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-8 text-center text-slate-400', texto: 'Carregando projetos excluídos...' })));
+
+  const { data, error } = await consultar(
+    supabaseClient
+      .from('projetos_historico')
+      .select('*')
+      .eq('campo', 'EXCLUSAO')
+      .order('criado_em', { ascending: false })
+  );
+
+  if (error) {
+    tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-8 text-center text-red-600', texto: `Erro: ${mensagemErro(error)}` })));
+    return;
+  }
+
+  const lista = data || [];
+  if (contagem) contagem.textContent = `${lista.length} excluído(s)`;
+
+  if (!lista.length) {
+    tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-8 text-center text-slate-400', texto: 'Nenhum projeto excluído registrado.' })));
+    return;
+  }
+
+  tbody.replaceChildren(...lista.map(h => {
+    const dt = new Date(h.criado_em);
+    const dataFmt = `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+
+    let resumo = h.valor_anterior || '-';
+    let nomeProjeto = h.projeto_nome || '-';
+    try {
+      const obj = JSON.parse(h.valor_anterior);
+      if (obj && typeof obj === 'object') {
+        if (!h.projeto_nome && obj.nome_projeto) nomeProjeto = obj.nome_projeto;
+        const partes = [
+          obj.unidade && `Unidade: ${obj.unidade}`,
+          obj.cliente && `Cliente: ${obj.cliente}`,
+          obj.responsavel_npi && `Resp.: ${obj.responsavel_npi}`,
+          obj.status && `Status: ${obj.status}`,
+          temNumero(obj.custo_planejado) && `Plan.: ${fmtMoeda(obj.custo_planejado)}`,
+          temNumero(obj.custo_executado) && `Exec.: ${fmtMoeda(obj.custo_executado)}`
+        ].filter(Boolean);
+        if (partes.length) resumo = partes.join(' | ');
+      }
+    } catch {}
+
+    return el('tr', { classe: 'hover:bg-slate-50 align-top' }, [
+      el('td', { classe: 'px-3 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-600', texto: dataFmt }),
+      el('td', { classe: 'px-3 py-2.5 whitespace-nowrap font-mono text-slate-500', texto: h.projeto_id ?? '-' }),
+      el('td', { classe: 'px-3 py-2.5 font-bold text-slate-900', texto: nomeProjeto }),
+      el('td', { classe: 'px-3 py-2.5 text-slate-700', texto: h.usuario_email || '-' }),
+      el('td', { classe: 'px-3 py-2.5 text-slate-600 text-[11px] break-words max-w-[26rem]', texto: resumo })
     ]);
   }));
 }
@@ -537,6 +602,10 @@ function limparDados() {
 
   ['tabela-realizacao-body', 'tabela-custos-body', 'tabela-soma-custos-body'].forEach(id => $(id).replaceChildren());
   $('tabela-projetos-body').replaceChildren(linhaMensagem('Faça login para visualizar os projetos.'));
+  if ($('tabela-excluidos-body')) {
+    $('tabela-excluidos-body').replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'text-center py-8 text-slate-400', texto: 'Faça login para visualizar os projetos excluídos.' })));
+  }
+  if ($('excluidos-contagem')) $('excluidos-contagem').textContent = '';
   $('contagem-filtro').textContent = '';
   $('btn-exportar-csv').disabled = true;
   $('btn-exportar-excel').disabled = true;
