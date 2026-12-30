@@ -1,5 +1,5 @@
 // js/app.js
-// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos, histórico DE/PARA, responsável fixo pelo usuário e alteração de senha.
+// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos, histórico DE/PARA, visualização somente leitura, trava por dono e alteração de senha.
 // Nenhum dado vindo do banco é inserido via innerHTML: tudo passa por textContent.
 
 let projetosCache = [];
@@ -122,6 +122,13 @@ function responsavelDoUsuario() {
   const nome = String(usuarioAtual.user_metadata?.nome || $('info-usuario')?.textContent || usuarioAtual.email || '').trim();
   const primeiro = nome.split(/[\s.@_-]+/)[0] || '';
   return primeiro.toUpperCase();
+}
+
+function ehDonoDoProjeto(p) {
+  if (!p) return false;
+  const respProjeto = String(p.responsavel_npi ?? '').trim().toUpperCase();
+  const respUser = responsavelDoUsuario();
+  return Boolean(respProjeto && respUser && respProjeto === respUser);
 }
 
 /* ------------------------------------------------------------------ */
@@ -268,6 +275,7 @@ function configurarEventos() {
     const botao = evento.target.closest('button[data-acao]');
     if (!botao) return;
     const { acao, id } = botao.dataset;
+    if (acao === 'visualizar') visualizarProjeto(id);
     if (acao === 'editar') editarProjeto(id);
     if (acao === 'excluir') excluirProjeto(id);
     if (acao === 'tentar-novamente') carregarTudo();
@@ -948,6 +956,7 @@ function linhaProjeto(p) {
   const balanco = calcularBalancoCusto(p.custo_planejado, p.custo_executado);
   const td = (classe, filhos) => el('td', { classe: `px-2.5 py-2.5 align-middle ${classe}` }, filhos);
   const atraso = statusDe(p) === 'EM ANDAMENTO' && !p.entrega_executada ? diffDias(p.entrega_planejada, hojeISO()) : null;
+  const podeGerirEste = ehDonoDoProjeto(p);
 
   const botao = (acao, rotulo, cor) => el('button', {
     type: 'button', 'data-acao': acao, 'data-id': p.id, texto: rotulo,
@@ -961,7 +970,14 @@ function linhaProjeto(p) {
     td('', badgeStatus(p)),
     td('font-semibold max-w-[10rem] break-words', p.cliente || '-'),
     td('min-w-[14rem] max-w-[20rem] break-words', [
-      el('div', { classe: 'font-bold text-slate-900', texto: p.nome_projeto || '-' }),
+      el('button', {
+        type: 'button',
+        'data-acao': 'visualizar',
+        'data-id': p.id,
+        classe: 'text-left font-bold text-slate-900 hover:text-blue-700 hover:underline cursor-pointer',
+        texto: p.nome_projeto || '-',
+        title: 'Clique para visualizar o projeto (somente leitura)'
+      }),
       el('div', { classe: 'text-[11px] text-slate-500 font-mono', texto: [`Molde: ${p.molde_produtos || '-'}`, p.tipo_projeto].filter(Boolean).join(' · ') })
     ]),
     td('max-w-[7rem] break-words font-medium', p.responsavel_npi || '-'),
@@ -974,8 +990,9 @@ function linhaProjeto(p) {
     ]),
     td('text-center', badgeRealizacao(p.realizacao_pct)),
     td('text-center whitespace-nowrap', [
-      pode('editar') && botao('editar', 'Editar', 'text-blue-700 hover:bg-blue-50'),
-      pode('excluir') && botao('excluir', 'Excluir', 'text-red-600 hover:bg-red-50')
+      pode('editar') && podeGerirEste && botao('editar', 'Editar', 'text-blue-700 hover:bg-blue-50'),
+      pode('excluir') && podeGerirEste && botao('excluir', 'Excluir', 'text-red-600 hover:bg-red-50'),
+      !podeGerirEste && el('span', { classe: 'text-[10px] font-semibold uppercase text-slate-400', texto: 'Somente leitura' })
     ])
   ]);
 }
@@ -1232,8 +1249,28 @@ async function exportarExcel() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Formulário                                                          */
+/* Formulário e modo somente leitura                                   */
 /* ------------------------------------------------------------------ */
+
+function definirModoLeituraFormulario(somenteLeitura) {
+  const form = $('form-projeto');
+  form.querySelectorAll('input, select, textarea').forEach(campo => {
+    if (campo.id === 'edit-id' || campo.id === 'f-item' || campo.id === 'f-resp') return;
+    campo.disabled = somenteLeitura;
+    campo.classList.toggle('bg-slate-100', somenteLeitura);
+    campo.classList.toggle('text-slate-600', somenteLeitura);
+    campo.classList.toggle('cursor-not-allowed', somenteLeitura);
+  });
+
+  ['btn-salvar', 'btn-add-nota', 'btn-add-link', 'f-anexo-arquivo'].forEach(id => {
+    const node = $(id);
+    if (node) node.classList.toggle('hidden', somenteLeitura);
+  });
+
+  form.querySelectorAll('button[data-remover-nota], button[data-remover-anexo]').forEach(btn => {
+    btn.classList.toggle('hidden', somenteLeitura);
+  });
+}
 
 function atualizarPreviaFormulario() {
   const plan = $('f-custo-plan').value;
@@ -1286,6 +1323,14 @@ async function salvarProjeto(e) {
   if (!pode(id ? 'editar' : 'criar')) {
     mostrarToast('Seu perfil não tem permissão para salvar projetos.', 'erro');
     return;
+  }
+
+  if (id) {
+    const atual = projetosCache.find(p => String(p.id) === String(id));
+    if (atual && !ehDonoDoProjeto(atual)) {
+      mostrarToast('Apenas o responsável pelo projeto pode editá-lo.', 'erro');
+      return;
+    }
   }
 
   const texto = campo => $(campo).value.trim();
@@ -1346,9 +1391,16 @@ async function salvarProjeto(e) {
   }
 }
 
+async function visualizarProjeto(id) {
+  await abrirProjetoNoFormulario(id, true);
+}
+
 async function editarProjeto(id) {
   if (!pode('editar')) return;
+  await abrirProjetoNoFormulario(id, false);
+}
 
+async function abrirProjetoNoFormulario(id, somenteLeitura) {
   const { data: p, error } = await consultar(
     supabaseClient.from('projetos_engenharia').select('*').eq('id', id).maybeSingle()
   );
@@ -1358,6 +1410,8 @@ async function editarProjeto(id) {
     return;
   }
 
+  const modoLeituraFinal = somenteLeitura || !ehDonoDoProjeto(p);
+
   resetarFormulario();
   $('edit-id').value = p.id;
   $('f-item').value = p.item_codigo ?? '';
@@ -1365,10 +1419,12 @@ async function editarProjeto(id) {
   definirSelect('f-status', p.status);
   definirSelect('f-tipo', p.tipo_projeto);
   $('f-cliente').value = (p.cliente ?? '').toUpperCase();
+
   const inputResp = $('f-resp');
-  inputResp.value = (p.responsavel_npi ?? responsavelDoUsuario()).toUpperCase();
+  inputResp.value = (p.responsavel_npi ?? '').toUpperCase();
   inputResp.readOnly = true;
   inputResp.classList.add('bg-slate-100', 'text-slate-500', 'cursor-not-allowed');
+
   $('f-nome').value = (p.nome_projeto ?? '').toUpperCase();
   $('f-nnp').value = (p.nnp ?? '').toUpperCase();
   $('f-molde').value = (p.molde_produtos ?? '').toUpperCase();
@@ -1387,15 +1443,21 @@ async function editarProjeto(id) {
   anexosAtuais = Array.isArray(p.anexos) ? [...p.anexos] : [];
   renderizarAnexos();
 
-  $('form-titulo').textContent = `Editando: ${p.nome_projeto ?? ''}`;
+  $('form-titulo').textContent = modoLeituraFinal
+    ? `Visualizando (Somente leitura): ${p.nome_projeto ?? ''}`
+    : `Editando: ${p.nome_projeto ?? ''}`;
   $('btn-cancelar-edicao').classList.remove('hidden');
+  $('btn-cancelar-edicao').textContent = modoLeituraFinal ? 'Voltar e criar novo' : 'Cancelar edição e criar novo';
   $('btn-salvar').textContent = 'Atualizar Projeto';
+
   atualizarPreviaFormulario();
+  definirModoLeituraFormulario(modoLeituraFinal);
   carregarHistorico(p.id);
   irParaAba('cadastro');
 }
 
 function resetarFormulario() {
+  definirModoLeituraFormulario(false);
   $('form-projeto').reset();
   $('form-projeto').querySelectorAll('option[data-extra]').forEach(o => o.remove());
   $('edit-id').value = '';
@@ -1408,6 +1470,7 @@ function resetarFormulario() {
 
   $('form-titulo').textContent = 'Cadastrar Novo Projeto';
   $('btn-cancelar-edicao').classList.add('hidden');
+  $('btn-cancelar-edicao').textContent = 'Cancelar edição e criar novo';
   $('btn-salvar').textContent = 'Salvar Projeto';
   $('form-feedback').textContent = '';
   notasAtuais = [];
@@ -1425,6 +1488,11 @@ async function excluirProjeto(id) {
   }
   const projeto = projetosCache.find(p => String(p.id) === String(id));
   if (!projeto) return;
+
+  if (!ehDonoDoProjeto(projeto)) {
+    mostrarToast('Apenas o responsável pelo projeto pode excluí-lo.', 'erro');
+    return;
+  }
 
   const ok = await confirmar({
     titulo: 'Excluir projeto?',
