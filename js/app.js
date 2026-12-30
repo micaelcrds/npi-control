@@ -1,5 +1,5 @@
 // js/app.js
-// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos, histórico DE/PARA, responsável automático e alteração de senha.
+// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos, histórico DE/PARA, responsável fixo pelo usuário e alteração de senha.
 // Nenhum dado vindo do banco é inserido via innerHTML: tudo passa por textContent.
 
 let projetosCache = [];
@@ -122,10 +122,6 @@ function responsavelDoUsuario() {
   const nome = String(usuarioAtual.user_metadata?.nome || $('info-usuario')?.textContent || usuarioAtual.email || '').trim();
   const primeiro = nome.split(/[\s.@_-]+/)[0] || '';
   return primeiro.toUpperCase();
-}
-
-function ehAdmin() {
-  return typeof perfilAtual !== 'undefined' && String(perfilAtual).toUpperCase() === 'ADMIN';
 }
 
 /* ------------------------------------------------------------------ */
@@ -511,11 +507,9 @@ async function carregarTudo() {
   if (!$('edit-id').value) {
     $('f-item').value = proximoItemCodigo();
     const inputResp = $('f-resp');
-    if (!inputResp.value) inputResp.value = responsavelDoUsuario();
-    const podeTrocarResp = ehAdmin();
-    inputResp.readOnly = !podeTrocarResp;
-    inputResp.classList.toggle('bg-slate-100', !podeTrocarResp);
-    inputResp.classList.toggle('cursor-not-allowed', !podeTrocarResp);
+    inputResp.value = responsavelDoUsuario();
+    inputResp.readOnly = true;
+    inputResp.classList.add('bg-slate-100', 'text-slate-500', 'cursor-not-allowed');
   }
   renderizarTabela();
   renderizarPorAno();
@@ -1296,9 +1290,9 @@ async function salvarProjeto(e) {
 
   const texto = campo => $(campo).value.trim();
   const itemAuto = id ? Number($('f-item').value) : proximoItemCodigo();
-  const respFinal = ehAdmin()
-    ? (texto('f-resp').toUpperCase() || null)
-    : (id ? (texto('f-resp').toUpperCase() || null) : (responsavelDoUsuario() || null));
+  const respFinal = id
+    ? (texto('f-resp').toUpperCase() || responsavelDoUsuario() || null)
+    : (responsavelDoUsuario() || null);
 
   const payload = {
     item_codigo: itemAuto,
@@ -1371,11 +1365,10 @@ async function editarProjeto(id) {
   definirSelect('f-status', p.status);
   definirSelect('f-tipo', p.tipo_projeto);
   $('f-cliente').value = (p.cliente ?? '').toUpperCase();
-  $('f-resp').value = (p.responsavel_npi ?? '').toUpperCase();
-  const podeTrocarResp = ehAdmin();
-  $('f-resp').readOnly = !podeTrocarResp;
-  $('f-resp').classList.toggle('bg-slate-100', !podeTrocarResp);
-  $('f-resp').classList.toggle('cursor-not-allowed', !podeTrocarResp);
+  const inputResp = $('f-resp');
+  inputResp.value = (p.responsavel_npi ?? responsavelDoUsuario()).toUpperCase();
+  inputResp.readOnly = true;
+  inputResp.classList.add('bg-slate-100', 'text-slate-500', 'cursor-not-allowed');
   $('f-nome').value = (p.nome_projeto ?? '').toUpperCase();
   $('f-nnp').value = (p.nnp ?? '').toUpperCase();
   $('f-molde').value = (p.molde_produtos ?? '').toUpperCase();
@@ -1410,10 +1403,8 @@ function resetarFormulario() {
 
   const inputResp = $('f-resp');
   inputResp.value = responsavelDoUsuario();
-  const podeTrocarResp = ehAdmin();
-  inputResp.readOnly = !podeTrocarResp;
-  inputResp.classList.toggle('bg-slate-100', !podeTrocarResp);
-  inputResp.classList.toggle('cursor-not-allowed', !podeTrocarResp);
+  inputResp.readOnly = true;
+  inputResp.classList.add('bg-slate-100', 'text-slate-500', 'cursor-not-allowed');
 
   $('form-titulo').textContent = 'Cadastrar Novo Projeto';
   $('btn-cancelar-edicao').classList.add('hidden');
