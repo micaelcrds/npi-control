@@ -352,6 +352,58 @@ async function carregarHistorico(projetoId) {
   }));
 }
 
+function abrirSnapshotExcluido(h) {
+  let p = null;
+  try {
+    p = JSON.parse(h.valor_anterior);
+  } catch {
+    mostrarToast('Não foi possível ler os dados salvos deste projeto.', 'erro');
+    return;
+  }
+  if (!p || typeof p !== 'object') return;
+
+  resetarFormulario();
+  $('edit-id').value = p.id ?? h.projeto_id ?? '';
+  $('f-item').value = p.item_codigo ?? '';
+  definirSelect('f-unidade', p.unidade);
+  definirSelect('f-status', p.status);
+  definirSelect('f-tipo', p.tipo_projeto);
+  $('f-cliente').value = (p.cliente ?? '').toUpperCase();
+
+  const inputResp = $('f-resp');
+  inputResp.value = (p.responsavel_npi ?? '').toUpperCase();
+  inputResp.readOnly = true;
+  inputResp.classList.add('bg-slate-100', 'text-slate-500', 'cursor-not-allowed');
+
+  $('f-nome').value = (p.nome_projeto ?? h.projeto_nome ?? '').toUpperCase();
+  $('f-nnp').value = (p.nnp ?? '').toUpperCase();
+  $('f-molde').value = (p.molde_produtos ?? '').toUpperCase();
+  $('f-custo-plan').value = p.custo_planejado ?? 0;
+  $('f-custo-exec').value = p.custo_executado ?? 0;
+
+  const data = v => (parseDataISO(v) ? String(v).slice(0, 10) : '');
+  $('f-dt-emissao').value = data(p.data_emissao_cronograma);
+  $('f-dt-k-plan').value = data(p.kickoff_planejado);
+  $('f-dt-k-exec').value = data(p.kickoff_executado);
+  $('f-dt-e-plan').value = data(p.entrega_planejada);
+  $('f-dt-e-exec').value = data(p.entrega_executada);
+
+  notasAtuais = p.notas ? String(p.notas).split(/\r?\n/).map(n => n.trim()).filter(Boolean) : [];
+  renderizarNotas();
+
+  anexosAtuais = Array.isArray(p.anexos) ? [...p.anexos] : [];
+  renderizarAnexos();
+
+  $('form-titulo').textContent = `Excluído (Somente leitura): ${p.nome_projeto ?? h.projeto_nome ?? ''}`;
+  $('btn-cancelar-edicao').classList.remove('hidden');
+  $('btn-cancelar-edicao').textContent = 'Voltar e criar novo';
+
+  atualizarPreviaFormulario();
+  definirModoLeituraFormulario(true);
+  carregarHistorico(h.projeto_id || p.id || null);
+  irParaAba('cadastro');
+}
+
 async function carregarExcluidos() {
   const tbody = $('tabela-excluidos-body');
   const contagem = $('excluidos-contagem');
@@ -359,11 +411,14 @@ async function carregarExcluidos() {
 
   tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-8 text-center text-slate-400', texto: 'Carregando projetos excluídos...' })));
 
+  const limite60d = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
+
   const { data, error } = await consultar(
     supabaseClient
       .from('projetos_historico')
       .select('*')
       .eq('campo', 'EXCLUSAO')
+      .gte('criado_em', limite60d)
       .order('criado_em', { ascending: false })
   );
 
@@ -373,16 +428,18 @@ async function carregarExcluidos() {
   }
 
   const lista = data || [];
-  if (contagem) contagem.textContent = `${lista.length} excluído(s)`;
+  if (contagem) contagem.textContent = `${lista.length} excluído(s) (últimos 60 dias)`;
 
   if (!lista.length) {
-    tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-8 text-center text-slate-400', texto: 'Nenhum projeto excluído registrado.' })));
+    tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-8 text-center text-slate-400', texto: 'Nenhum projeto excluído nos últimos 60 dias.' })));
     return;
   }
 
   tbody.replaceChildren(...lista.map(h => {
     const dt = new Date(h.criado_em);
     const dataFmt = `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    const diasPassados = Math.floor((Date.now() - dt.getTime()) / (24 * 60 * 60 * 1000));
+    const diasRestantes = Math.max(0, 60 - diasPassados);
 
     let resumo = h.valor_anterior || '-';
     let nomeProjeto = h.projeto_nome || '-';
@@ -390,24 +447,35 @@ async function carregarExcluidos() {
       const obj = JSON.parse(h.valor_anterior);
       if (obj && typeof obj === 'object') {
         if (!h.projeto_nome && obj.nome_projeto) nomeProjeto = obj.nome_projeto;
+        const qtdAnexos = Array.isArray(obj.anexos) ? obj.anexos.length : 0;
         const partes = [
           obj.unidade && `Unidade: ${obj.unidade}`,
           obj.cliente && `Cliente: ${obj.cliente}`,
           obj.responsavel_npi && `Resp.: ${obj.responsavel_npi}`,
           obj.status && `Status: ${obj.status}`,
-          temNumero(obj.custo_planejado) && `Plan.: ${fmtMoeda(obj.custo_planejado)}`,
-          temNumero(obj.custo_executado) && `Exec.: ${fmtMoeda(obj.custo_executado)}`
+          `Anexos: ${qtdAnexos}`,
+          `Expira em ${diasRestantes} dia(s)`
         ].filter(Boolean);
         if (partes.length) resumo = partes.join(' | ');
       }
     } catch {}
+
+    const btnVer = el('button', {
+      type: 'button',
+      classe: 'text-[11px] font-bold text-blue-700 hover:bg-blue-50 px-2 py-1 rounded border border-blue-200 whitespace-nowrap',
+      texto: 'Visualizar'
+    });
+    btnVer.addEventListener('click', () => abrirSnapshotExcluido(h));
 
     return el('tr', { classe: 'hover:bg-slate-50 align-top' }, [
       el('td', { classe: 'px-3 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-600', texto: dataFmt }),
       el('td', { classe: 'px-3 py-2.5 whitespace-nowrap font-mono text-slate-500', texto: h.projeto_id ?? '-' }),
       el('td', { classe: 'px-3 py-2.5 font-bold text-slate-900', texto: nomeProjeto }),
       el('td', { classe: 'px-3 py-2.5 text-slate-700', texto: h.usuario_email || '-' }),
-      el('td', { classe: 'px-3 py-2.5 text-slate-600 text-[11px] break-words max-w-[26rem]', texto: resumo })
+      el('td', { classe: 'px-3 py-2.5 text-slate-600 text-[11px] break-words max-w-[26rem]' }, [
+        el('div', { texto: resumo }),
+        el('div', { classe: 'mt-1.5' }, btnVer)
+      ])
     ]);
   }));
 }
