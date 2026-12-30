@@ -34,9 +34,6 @@
     .num { font-variant-numeric: tabular-nums; }
     .kpi-card { position: relative; overflow: hidden; }
     .kpi-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--accent, #2563eb); }
-    .tab-pill[aria-selected="true"] { background: #0f172a; color: #ffffff; }
-    .tab-pill[aria-selected="false"] { color: #475569; }
-    .tab-pill[aria-selected="false"]:hover { background: #e2e8f0; color: #0f172a; }
     .side-nav[aria-selected="true"] { background: #2563eb; color: #ffffff; box-shadow: inset 3px 0 0 #60a5fa; }
     .side-nav[aria-selected="false"] { color: #cbd5e1; }
     .side-nav[aria-selected="false"]:hover { background: #13264F; color: #ffffff; }
@@ -51,7 +48,7 @@
 
   <div class="min-h-screen flex flex-col lg:flex-row">
 
-    <!-- SIDEBAR NAVY (estilo reducao-ciclo) -->
+    <!-- SIDEBAR NAVY -->
     <aside class="bg-navy-900 text-slate-200 lg:w-60 lg:min-h-screen lg:sticky lg:top-0 lg:h-screen flex flex-col shrink-0 z-30 border-r border-navy-800">
       <!-- Marca / Logo -->
       <div class="px-4 py-4 border-b border-navy-800 space-y-2.5">
@@ -89,7 +86,7 @@
         </button>
       </nav>
 
-      <!-- Rodapé da sidebar (ano, status, usuário) -->
+      <!-- Rodapé da sidebar (ano, status, usuário, senha, sair) -->
       <div class="hidden lg:block p-3 border-t border-navy-800 space-y-2.5">
         <div class="space-y-1">
           <label class="block text-[10px] font-bold uppercase tracking-widest text-slate-400">Ano ativo</label>
@@ -106,9 +103,14 @@
             <p id="info-usuario" class="text-[11px] font-bold text-white truncate"></p>
             <span id="badge-perfil" class="hidden inline-block mt-0.5 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 ring-1 ring-inset ring-blue-400/30"></span>
           </div>
-          <button type="button" id="btn-sair" class="hidden shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-300 hover:text-red-400 px-2 py-1 rounded border border-navy-700 hover:border-red-500/40 hover:bg-navy-950">
-            Sair
-          </button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" id="btn-abrir-senha" class="hidden text-[10px] font-bold uppercase tracking-wider text-slate-300 hover:text-blue-400 px-2 py-1 rounded border border-navy-700 hover:border-blue-500/40 hover:bg-navy-950">
+              Senha
+            </button>
+            <button type="button" id="btn-sair" class="hidden text-[10px] font-bold uppercase tracking-wider text-slate-300 hover:text-red-400 px-2 py-1 rounded border border-navy-700 hover:border-red-500/40 hover:bg-navy-950">
+              Sair
+            </button>
+          </div>
         </div>
       </div>
     </aside>
@@ -136,7 +138,6 @@
 
         <!-- ABA 1: DASHBOARD / GERAL -->
         <section id="tab-dashboard" class="tab-panel space-y-4">
-          <!-- Faixa de KPIs compacta (estilo industrial) -->
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
             <article class="kpi-card bg-white px-4 py-3.5 rounded-lg border border-slate-200 shadow-sm" style="--accent:#0f172a">
               <p class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Projetos Totais</p>
@@ -180,7 +181,6 @@
             </article>
           </div>
 
-          <!-- Gráficos -->
           <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
             <div class="bg-white p-4 rounded-lg border border-slate-200 shadow-sm">
               <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
@@ -292,7 +292,7 @@
         <!-- ABA 3: GESTÃO DE PROJETOS -->
         <section id="tab-projetos" class="tab-panel hidden space-y-3">
           <div class="bg-white p-3.5 rounded-lg border border-slate-200 shadow-sm space-y-2.5">
-            <!-- Linha 1: filtros -->
+            <!-- Linha 1: filtros (datas com 3 colunas em xl e linha própria em lg para não vazar) -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 xl:grid-cols-12 gap-2">
               <input type="search" id="filtro-busca" aria-label="Buscar" placeholder="Buscar projeto, cliente, molde..."
                      class="sm:col-span-2 lg:col-span-3 xl:col-span-3 border border-slate-300 rounded px-3 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-blue-600" />
@@ -407,7 +407,7 @@
                 </div>
                 <div>
                   <label for="f-resp">Responsável (NPI)</label>
-                  <input type="text" id="f-resp" maxlength="80" class="uppercase" placeholder="Ex: DAVID, LUCIANA..." />
+                  <input type="text" id="f-resp" maxlength="80" class="uppercase" placeholder="Vinculado ao usuário" />
                 </div>
                 <div>
                   <label for="f-tipo">Tipo de Projeto</label>
@@ -514,6 +514,28 @@
                 <span id="form-feedback" class="text-sm font-medium" role="status"></span>
               </div>
             </form>
+
+            <!-- HISTÓRICO DE ALTERAÇÕES (DE / PARA) -->
+            <div id="bloco-historico" class="hidden mt-6 pt-5 border-t border-slate-200 space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="text-xs font-extrabold uppercase tracking-wider text-navy-900">Histórico de Alterações (DE / PARA)</h4>
+                <span id="historico-contagem" class="text-[11px] font-semibold text-slate-500"></span>
+              </div>
+              <div class="overflow-x-auto border border-slate-200 rounded">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-900 text-slate-200 uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th class="px-3 py-2">Data / Hora</th>
+                      <th class="px-3 py-2">Usuário</th>
+                      <th class="px-3 py-2">Campo</th>
+                      <th class="px-3 py-2">DE</th>
+                      <th class="px-3 py-2">PARA</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tabela-historico-body" class="divide-y divide-slate-200"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </section>
       </main>
@@ -543,6 +565,36 @@
         <button type="submit" id="btn-entrar" class="w-full bg-navy-900 hover:bg-blue-700 text-white font-bold uppercase tracking-wider text-xs py-2.5 rounded disabled:opacity-50 transition-colors">
           Entrar
         </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal de Alteração de Senha -->
+  <div id="modal-senha" class="hidden fixed inset-0 bg-navy-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg border border-slate-200 shadow-2xl w-full max-w-sm p-6 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div>
+          <h2 class="text-base font-extrabold text-slate-900 uppercase tracking-tight leading-tight">Alterar Senha</h2>
+          <p class="text-[11px] text-slate-500">Defina sua nova senha de acesso</p>
+        </div>
+        <button type="button" id="btn-fechar-senha" class="text-slate-400 hover:text-slate-700 text-lg leading-none" aria-label="Fechar">&times;</button>
+      </div>
+      <form id="form-alterar-senha" class="space-y-3">
+        <div>
+          <label for="nova-senha" class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">Nova Senha</label>
+          <input type="password" id="nova-senha" required minlength="6" autocomplete="new-password" class="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+        </div>
+        <div>
+          <label for="confirmar-senha" class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">Confirmar Nova Senha</label>
+          <input type="password" id="confirmar-senha" required minlength="6" autocomplete="new-password" class="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+        </div>
+        <p id="senha-feedback" class="text-xs" role="status"></p>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancelar-senha" class="text-xs font-bold uppercase px-4 py-2 rounded border border-slate-300 hover:bg-slate-50">Cancelar</button>
+          <button type="submit" id="btn-salvar-senha" class="bg-navy-900 hover:bg-blue-700 text-white font-bold uppercase tracking-wider text-xs px-4 py-2 rounded disabled:opacity-50">
+            Salvar Senha
+          </button>
+        </div>
       </form>
     </div>
   </div>
