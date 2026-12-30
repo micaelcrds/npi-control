@@ -292,7 +292,7 @@
         <!-- ABA 3: GESTÃO DE PROJETOS -->
         <section id="tab-projetos" class="tab-panel hidden space-y-3">
           <div class="bg-white p-3.5 rounded-lg border border-slate-200 shadow-sm space-y-2.5">
-            <!-- Linha 1: filtros (datas com 3 colunas em xl e linha própria em lg para não vazar) -->
+            <!-- Linha 1: filtros -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 xl:grid-cols-12 gap-2">
               <input type="search" id="filtro-busca" aria-label="Buscar" placeholder="Buscar projeto, cliente, molde..."
                      class="sm:col-span-2 lg:col-span-3 xl:col-span-3 border border-slate-300 rounded px-3 py-1.5 text-xs w-full focus:outline-none focus:ring-1 focus:ring-blue-600" />
@@ -407,7 +407,7 @@
                 </div>
                 <div>
                   <label for="f-resp">Responsável (NPI)</label>
-                  <input type="text" id="f-resp" maxlength="80" class="uppercase" placeholder="Vinculado ao usuário" />
+                  <input type="text" id="f-resp" maxlength="80" readonly class="uppercase bg-slate-100 text-slate-500 cursor-not-allowed" title="Vinculado automaticamente ao primeiro nome do usuário logado" />
                 </div>
                 <div>
                   <label for="f-tipo">Tipo de Projeto</label>
