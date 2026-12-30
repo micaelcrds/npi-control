@@ -332,7 +332,7 @@ async function carregarHistorico(projetoId) {
     return;
   }
 
-  const lista = data || [];
+  const lista = (data || []).filter(h => h.campo !== 'EXCLUSAO');
   contagem.textContent = `${lista.length} registro(s)`;
   if (!lista.length) {
     tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-3 text-center text-slate-400', texto: 'Nenhuma alteração registrada ainda.' })));
