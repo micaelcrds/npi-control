@@ -1,5 +1,5 @@
 // js/app.js
-// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos e formulário.
+// Interface: abas, KPIs, consolidação, gráficos, tabela, CSV, Excel, notas, anexos, histórico DE/PARA, responsável automático e alteração de senha.
 // Nenhum dado vindo do banco é inserido via innerHTML: tudo passa por textContent.
 
 let projetosCache = [];
@@ -17,6 +17,32 @@ const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'O
 const UNIDADES = ['MATRIZ', 'FILIAL'];
 const CORES_UNIDADE = { MATRIZ: '#2563eb', FILIAL: '#d97706' };
 const TOTAL_COLUNAS = 12;
+
+const TITULOS_ABAS = {
+  dashboard: 'Geral',
+  consolidacao: 'Consolidação & Métricas',
+  projetos: 'Gestão de Projetos',
+  cadastro: 'Novo Projeto'
+};
+
+const ROTULOS_CAMPOS = {
+  unidade: 'Unidade',
+  status: 'Status',
+  cliente: 'Cliente',
+  responsavel_npi: 'Responsável',
+  tipo_projeto: 'Tipo',
+  nome_projeto: 'Projeto',
+  nnp: 'NNP',
+  molde_produtos: 'Molde',
+  custo_planejado: 'Custo Plan.',
+  custo_executado: 'Custo Exec.',
+  data_emissao_cronograma: 'Emissão',
+  kickoff_planejado: 'Kickoff Plan.',
+  kickoff_executado: 'Kickoff Exec.',
+  entrega_planejada: 'Entrega Plan.',
+  entrega_executada: 'Entrega Exec.',
+  notas: 'Notas'
+};
 
 document.addEventListener('DOMContentLoaded', () => {
   configurarAbas();
@@ -91,34 +117,30 @@ function mensagemErro(err) {
   return msg || 'Erro inesperado.';
 }
 
+function responsavelDoUsuario() {
+  if (!usuarioAtual) return '';
+  const nome = String(usuarioAtual.user_metadata?.nome || $('info-usuario')?.textContent || usuarioAtual.email || '').trim();
+  const primeiro = nome.split(/[\s.@_-]+/)[0] || '';
+  return primeiro.toUpperCase();
+}
+
+function ehAdmin() {
+  return typeof perfilAtual !== 'undefined' && String(perfilAtual).toUpperCase() === 'ADMIN';
+}
+
 /* ------------------------------------------------------------------ */
 /* Abas e eventos                                                      */
 /* ------------------------------------------------------------------ */
 
-const TITULOS_ABAS = {
-  dashboard: 'Dashboard / Indicadores',
-  consolidacao: 'Consolidação & Métricas',
-  projetos: 'Gestão de Projetos (Base)',
-  cadastro: 'Cadastro / Edição de Projeto'
-};
-
 function configurarAbas() {
   const btns = document.querySelectorAll('.tab-btn');
   const panels = document.querySelectorAll('.tab-panel');
-  const tituloPagina = document.getElementById('titulo-pagina');
+  const tituloPagina = $('titulo-pagina');
 
   btns.forEach(btn => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.tab;
-      btns.forEach(b => {
-        const ativa = b === btn;
-        b.classList.toggle('bg-blue-600', ativa);
-        b.classList.toggle('text-white', ativa);
-        b.classList.toggle('text-slate-300', !ativa);
-        b.classList.toggle('hover:bg-slate-800', !ativa);
-        b.classList.toggle('hover:text-white', !ativa);
-        b.setAttribute('aria-selected', String(ativa));
-      });
+      btns.forEach(b => b.setAttribute('aria-selected', String(b === btn)));
       panels.forEach(p => p.classList.toggle('hidden', p.id !== `tab-${target}`));
       if (tituloPagina && TITULOS_ABAS[target]) {
         tituloPagina.textContent = TITULOS_ABAS[target];
@@ -182,6 +204,51 @@ function configurarEventos() {
     renderizarAnexos();
   });
 
+  // Alterar própria senha
+  const modalSenha = $('modal-senha');
+  const fecharModalSenha = () => {
+    modalSenha.classList.add('hidden');
+    $('form-alterar-senha').reset();
+    $('senha-feedback').textContent = '';
+  };
+  $('btn-abrir-senha')?.addEventListener('click', () => modalSenha.classList.remove('hidden'));
+  $('btn-fechar-senha')?.addEventListener('click', fecharModalSenha);
+  $('btn-cancelar-senha')?.addEventListener('click', fecharModalSenha);
+  $('form-alterar-senha')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const nova = $('nova-senha').value;
+    const conf = $('confirmar-senha').value;
+    const fb = $('senha-feedback');
+    const btn = $('btn-salvar-senha');
+
+    if (nova.length < 6) {
+      fb.textContent = 'A senha deve ter pelo menos 6 caracteres.';
+      fb.className = 'text-xs text-red-600';
+      return;
+    }
+    if (nova !== conf) {
+      fb.textContent = 'As senhas não conferem.';
+      fb.className = 'text-xs text-red-600';
+      return;
+    }
+
+    btn.disabled = true;
+    fb.textContent = 'Atualizando...';
+    fb.className = 'text-xs text-slate-500';
+
+    const { error } = await supabaseClient.auth.updateUser({ password: nova });
+    btn.disabled = false;
+
+    if (error) {
+      fb.textContent = mensagemErro(error);
+      fb.className = 'text-xs text-red-600';
+      return;
+    }
+
+    fecharModalSenha();
+    mostrarToast('Senha alterada com sucesso!', 'sucesso');
+  });
+
   $('tabela-projetos-head').addEventListener('click', evento => {
     const th = evento.target.closest('th[data-sort]');
     if (!th) return;
@@ -222,6 +289,58 @@ function configurarEventos() {
   atualizarPreviaFormulario();
   renderizarNotas();
   renderizarAnexos();
+}
+
+/* ------------------------------------------------------------------ */
+/* Histórico DE/PARA                                                   */
+/* ------------------------------------------------------------------ */
+
+async function carregarHistorico(projetoId) {
+  const bloco = $('bloco-historico');
+  const tbody = $('tabela-historico-body');
+  const contagem = $('historico-contagem');
+
+  if (!projetoId) {
+    bloco.classList.add('hidden');
+    tbody.replaceChildren();
+    contagem.textContent = '';
+    return;
+  }
+
+  bloco.classList.remove('hidden');
+  tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-3 text-center text-slate-400', texto: 'Carregando histórico...' })));
+
+  const { data, error } = await consultar(
+    supabaseClient
+      .from('projetos_historico')
+      .select('*')
+      .eq('projeto_id', projetoId)
+      .order('criado_em', { ascending: false })
+  );
+
+  if (error) {
+    tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-3 text-center text-red-600', texto: `Erro: ${mensagemErro(error)}` })));
+    return;
+  }
+
+  const lista = data || [];
+  contagem.textContent = `${lista.length} registro(s)`;
+  if (!lista.length) {
+    tbody.replaceChildren(el('tr', {}, el('td', { colspan: 5, classe: 'px-3 py-3 text-center text-slate-400', texto: 'Nenhuma alteração registrada ainda.' })));
+    return;
+  }
+
+  tbody.replaceChildren(...lista.map(h => {
+    const dt = new Date(h.criado_em);
+    const dataFmt = `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    return el('tr', { classe: 'hover:bg-slate-50' }, [
+      el('td', { classe: 'px-3 py-2 whitespace-nowrap font-mono text-[11px] text-slate-600', texto: dataFmt }),
+      el('td', { classe: 'px-3 py-2 text-slate-700', texto: h.usuario_email || '-' }),
+      el('td', { classe: 'px-3 py-2 font-semibold text-slate-800', texto: ROTULOS_CAMPOS[h.campo] || h.campo }),
+      el('td', { classe: 'px-3 py-2 text-rose-700 bg-rose-50/40 break-words max-w-[14rem]', texto: h.valor_anterior ?? '-' }),
+      el('td', { classe: 'px-3 py-2 text-emerald-700 bg-emerald-50/40 break-words max-w-[14rem]', texto: h.valor_novo ?? '-' })
+    ]);
+  }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -342,7 +461,7 @@ function definirStatusConexao(tipo, texto) {
   const cores = { ok: 'bg-emerald-500', erro: 'bg-red-500', espera: 'bg-amber-400 animate-pulse', parcial: 'bg-amber-500' };
   $('status-conexao').replaceChildren(
     el('span', { classe: `w-2 h-2 rounded-full ${cores[tipo]}` }),
-    el('span', { texto })
+    el('span', { classe: 'truncate', texto })
   );
 }
 
@@ -357,6 +476,7 @@ async function consultar(consulta) {
 
 async function carregarTudo() {
   if (!usuarioAtual) return;
+  $('btn-abrir-senha')?.classList.remove('hidden');
   const carga = ++sequenciaCarga;
   const botao = $('btn-recarregar');
   botao.disabled = true;
@@ -388,7 +508,15 @@ async function carregarTudo() {
 
   atualizarOpcoesAno();
   atualizarOpcoesResponsavel();
-  if (!$('edit-id').value) $('f-item').value = proximoItemCodigo();
+  if (!$('edit-id').value) {
+    $('f-item').value = proximoItemCodigo();
+    const inputResp = $('f-resp');
+    if (!inputResp.value) inputResp.value = responsavelDoUsuario();
+    const podeTrocarResp = ehAdmin();
+    inputResp.readOnly = !podeTrocarResp;
+    inputResp.classList.toggle('bg-slate-100', !podeTrocarResp);
+    inputResp.classList.toggle('cursor-not-allowed', !podeTrocarResp);
+  }
   renderizarTabela();
   renderizarPorAno();
 
@@ -411,6 +539,7 @@ function limparDados() {
   $('btn-exportar-csv').disabled = true;
   $('btn-exportar-excel').disabled = true;
   $('btn-recarregar').disabled = false;
+  $('btn-abrir-senha')?.classList.add('hidden');
   atualizarKPIs([]);
   $('filtro-busca').value = '';
   $('filtro-unidade').value = '';
@@ -490,7 +619,7 @@ function atualizarTendencia() {
       : delta < 0 ? ['▼', 'bg-red-50 text-red-700']
         : ['●', 'bg-slate-100 text-slate-600'];
     return el('span', {
-      classe: `px-2 py-0.5 rounded-full text-xs font-medium ${cor}`,
+      classe: `px-2 py-0.5 rounded-full text-[10px] font-bold ${cor}`,
       texto: `${seta} ${unidade === 'MATRIZ' ? 'Matriz' : 'Filial'} ${Math.abs(delta).toFixed(1).replace('.', ',')} p.p.`,
       title: `Indicador de prazo: ${MESES[anterior.mes]} → ${MESES[ultimo.mes]}/${anoSelecionado}`
     });
@@ -528,11 +657,11 @@ function atualizarKPIs(projetos) {
   $('kpi-exec').textContent = `Executado: ${fmtMoeda(totalExec)}${consumo === null ? '' : ` (${fmtPct(consumo)})`}`;
   definirBarra('kpi-barra-exec', (consumo || 0) * 100);
   $('kpi-barra-exec').classList.toggle('bg-red-500', balanco < 0);
-  $('kpi-barra-exec').classList.toggle('bg-blue-500', balanco >= 0);
+  $('kpi-barra-exec').classList.toggle('bg-amber-500', balanco >= 0);
 
   const balancoEl = $('kpi-balanco');
   balancoEl.textContent = fmtMoeda(balanco);
-  balancoEl.className = `text-2xl font-bold tabular-nums ${balanco >= 0 ? 'text-emerald-600' : 'text-red-600'}`;
+  balancoEl.className = `text-2xl font-extrabold mt-1 num font-mono ${balanco >= 0 ? 'text-emerald-600' : 'text-red-600'}`;
 
   const selo = $('kpi-selo-balanco');
   const [rotulo, cor] = !totalPlan && !totalExec ? ['Sem dados', 'bg-slate-100 text-slate-600']
@@ -540,16 +669,16 @@ function atualizarKPIs(projetos) {
       : balanco < 0 ? ['▲ Estouro', 'bg-red-50 text-red-700']
         : ['No orçamento', 'bg-slate-100 text-slate-600'];
   selo.textContent = rotulo;
-  selo.className = `inline-block px-2 py-0.5 rounded-full text-xs font-medium ${cor}`;
+  selo.className = `inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${cor}`;
 }
 
 /* ------------------------------------------------------------------ */
 /* Consolidação                                                        */
 /* ------------------------------------------------------------------ */
 
-const celula = (texto, classe = '') => el('td', { classe: `px-4 py-2 ${classe}`, texto });
-const celulaNum = (texto, classe = '') => celula(texto, `text-right tabular-nums whitespace-nowrap ${classe}`);
-const linhaTotal = celulas => el('tr', { classe: 'bg-slate-100 font-semibold' }, celulas);
+const celula = (texto, classe = '') => el('td', { classe: `px-3 py-2 ${classe}`, texto });
+const celulaNum = (texto, classe = '') => celula(texto, `text-right tabular-nums whitespace-nowrap font-mono ${classe}`);
+const linhaTotal = celulas => el('tr', { classe: 'bg-slate-100 font-bold' }, celulas);
 
 function renderizarConsolidacao(projetos) {
   renderizarTabelaRealizacao(projetos);
@@ -559,15 +688,15 @@ function renderizarConsolidacao(projetos) {
 
 function renderizarTabelaRealizacao(projetos) {
   const linha = (rotulo, lista, classeLinha) => el('tr', { classe: classeLinha }, [
-    celula(rotulo, 'font-medium'),
-    celula(lista.length, 'text-center tabular-nums'),
-    celulaNum(fmtPct(mediaCampo(lista, 'realizacao_pct')), 'font-semibold text-blue-700')
+    celula(rotulo, 'font-bold'),
+    celula(lista.length, 'text-center tabular-nums font-mono'),
+    celulaNum(fmtPct(mediaCampo(lista, 'realizacao_pct')), 'font-bold text-blue-700')
   ]);
   const concluidos = projetos.filter(concluidoComRealizacao);
 
   $('tabela-realizacao-body').replaceChildren(
     ...UNIDADES.map(u => linha(u, concluidos.filter(p => unidadeDe(p) === u), '')),
-    linha('Total Geral', concluidos, 'bg-slate-100 font-semibold')
+    linha('Total Geral', concluidos, 'bg-slate-100 font-bold')
   );
 }
 
@@ -588,19 +717,19 @@ function renderizarTabelaCustos(projetos) {
     const corDesvio = desvio === null || desvio === 0 ? 'text-slate-500' : desvio > 0 ? 'text-red-600' : 'text-emerald-600';
 
     return el('tr', { classe: 'hover:bg-slate-50' }, [
-      celula(rotulo, 'font-medium'),
+      celula(rotulo, 'font-semibold'),
       celulaNum(fmtMoeda(execConc)),
       celulaNum(fmtMoeda(execDecl)),
-      celulaNum(fmtMoeda(somaExec), 'font-semibold'),
+      celulaNum(fmtMoeda(somaExec), 'font-bold'),
       celulaNum(fmtMoeda(progConc)),
       celulaNum(fmtMoeda(progDecl)),
-      celulaNum(fmtMoeda(somaProg), 'font-semibold'),
-      celulaNum(fmtPct(desvio, 2), `font-medium ${corDesvio}`)
+      celulaNum(fmtMoeda(somaProg), 'font-bold'),
+      celulaNum(fmtPct(desvio, 2), `font-bold ${corDesvio}`)
     ]);
   };
 
   const grupo = titulo => el('tr', { classe: 'bg-slate-50' }, [
-    el('td', { classe: 'px-4 py-1.5 text-xs font-semibold uppercase text-slate-500', colspan: 8, texto: titulo })
+    el('td', { classe: 'px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500', colspan: 8, texto: titulo })
   ]);
 
   $('tabela-custos-body').replaceChildren(
@@ -622,10 +751,10 @@ function renderizarSomaCustos(projetos) {
   const linhas = MESES.map((sigla, idx) => {
     const doMes = doAno.filter(p => parseDataISO(p.entrega_executada).mes === idx + 1);
     return el('tr', { classe: 'hover:bg-slate-50' }, [
-      celula(sigla, 'font-medium'),
+      celula(sigla, 'font-semibold'),
       celulaNum(fmtMoeda(somaDe('MATRIZ', doMes))),
       celulaNum(fmtMoeda(somaDe('FILIAL', doMes))),
-      celulaNum(fmtMoeda(somarCampo(doMes, 'custo_executado')), 'font-semibold')
+      celulaNum(fmtMoeda(somarCampo(doMes, 'custo_executado')), 'font-bold')
     ]);
   });
 
@@ -652,7 +781,7 @@ function opcoesGrafico() {
     plugins: {
       legend: { position: 'top', align: 'end', labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8 } },
       tooltip: {
-        backgroundColor: '#0f172a',
+        backgroundColor: '#0B1938',
         padding: 10,
         usePointStyle: true,
         callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y === null ? 'sem dado' : fmt(ctx.parsed.y)}` }
@@ -736,7 +865,7 @@ function atualizarIndicadoresOrdenacao() {
     const ind = th.querySelector('.sort-ind');
     const ativa = th.dataset.sort === ordenacao.coluna;
     ind.textContent = ativa ? (ordenacao.direcao === 'asc' ? '▲' : '▼') : '⇅';
-    ind.className = `sort-ind ml-0.5 ${ativa ? 'text-blue-600' : 'text-slate-300'}`;
+    ind.className = `sort-ind ml-0.5 ${ativa ? 'text-blue-400' : 'text-slate-500'}`;
   });
 }
 
@@ -800,7 +929,7 @@ function linhaMensagem(titulo, detalhe, acao) {
 }
 
 function badge(texto, cor) {
-  return el('span', { classe: `inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset whitespace-nowrap ${cor}`, texto });
+  return el('span', { classe: `inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ring-1 ring-inset whitespace-nowrap ${cor}`, texto });
 }
 
 function badgeStatus(p) {
@@ -823,31 +952,31 @@ function badgeRealizacao(valor) {
 
 function linhaProjeto(p) {
   const balanco = calcularBalancoCusto(p.custo_planejado, p.custo_executado);
-  const td = (classe, filhos) => el('td', { classe: `px-3 py-3 align-middle ${classe}` }, filhos);
+  const td = (classe, filhos) => el('td', { classe: `px-2.5 py-2.5 align-middle ${classe}` }, filhos);
   const atraso = statusDe(p) === 'EM ANDAMENTO' && !p.entrega_executada ? diffDias(p.entrega_planejada, hojeISO()) : null;
 
   const botao = (acao, rotulo, cor) => el('button', {
     type: 'button', 'data-acao': acao, 'data-id': p.id, texto: rotulo,
     'aria-label': `${rotulo} ${p.nome_projeto || 'projeto'}`,
-    classe: `px-2 py-1 rounded-md text-xs font-medium ${cor}`
+    classe: `px-2 py-1 rounded text-[11px] font-bold ${cor}`
   });
 
   return el('tr', { classe: 'group hover:bg-slate-50' }, [
-    td('font-medium text-slate-700 tabular-nums', p.item_codigo ?? '-'),
-    td('text-slate-600', p.unidade || '-'),
+    td('font-bold text-slate-700 tabular-nums font-mono', p.item_codigo ?? '-'),
+    td('text-slate-600 font-medium', p.unidade || '-'),
     td('', badgeStatus(p)),
-    td('font-medium max-w-[11rem] break-words', p.cliente || '-'),
-    td('min-w-[15rem] max-w-[22rem] break-words', [
-      el('div', { classe: 'font-medium text-slate-900', texto: p.nome_projeto || '-' }),
-      el('div', { classe: 'text-xs text-slate-500', texto: [`Molde: ${p.molde_produtos || '-'}`, p.tipo_projeto].filter(Boolean).join(' · ') })
+    td('font-semibold max-w-[10rem] break-words', p.cliente || '-'),
+    td('min-w-[14rem] max-w-[20rem] break-words', [
+      el('div', { classe: 'font-bold text-slate-900', texto: p.nome_projeto || '-' }),
+      el('div', { classe: 'text-[11px] text-slate-500 font-mono', texto: [`Molde: ${p.molde_produtos || '-'}`, p.tipo_projeto].filter(Boolean).join(' · ') })
     ]),
-    td('max-w-[8rem] break-words', p.responsavel_npi || '-'),
-    td('text-right tabular-nums whitespace-nowrap', fmtMoeda(p.custo_planejado)),
-    td('text-right tabular-nums whitespace-nowrap', fmtMoeda(p.custo_executado)),
-    td(`text-right tabular-nums whitespace-nowrap font-medium ${balanco >= 0 ? 'text-emerald-600' : 'text-red-600'}`, fmtMoeda(balanco)),
-    td('text-center tabular-nums whitespace-nowrap', [
+    td('max-w-[7rem] break-words font-medium', p.responsavel_npi || '-'),
+    td('text-right tabular-nums whitespace-nowrap font-mono', fmtMoeda(p.custo_planejado)),
+    td('text-right tabular-nums whitespace-nowrap font-mono', fmtMoeda(p.custo_executado)),
+    td(`text-right tabular-nums whitespace-nowrap font-mono font-bold ${balanco >= 0 ? 'text-emerald-600' : 'text-red-600'}`, fmtMoeda(balanco)),
+    td('text-center tabular-nums whitespace-nowrap font-mono', [
       el('div', { texto: fmtDataBR(p.entrega_planejada) }),
-      atraso > 0 && el('div', { classe: 'text-xs font-medium text-red-600', texto: `${atraso} d em atraso` })
+      atraso > 0 && el('div', { classe: 'text-[10px] font-bold text-red-600', texto: `${atraso} d atraso` })
     ]),
     td('text-center', badgeRealizacao(p.realizacao_pct)),
     td('text-center whitespace-nowrap', [
@@ -885,7 +1014,7 @@ function renderizarTabela(erro) {
   if (!filtrados.length) {
     tbody.replaceChildren(filtrando
       ? linhaMensagem('Nenhum projeto corresponde aos filtros.', 'Ajuste a busca ou limpe os filtros.', { nome: 'limpar', rotulo: 'Limpar filtros' })
-      : linhaMensagem('Nenhum projeto cadastrado ainda.', 'Use a aba "+ Novo Projeto" para começar.'));
+      : linhaMensagem('Nenhum projeto cadastrado ainda.', 'Use a aba "Novo Projeto" para começar.'));
     return;
   }
 
@@ -974,7 +1103,7 @@ async function exportarExcel() {
   const titulo = ws.getCell('A1');
   titulo.value = 'NPI CONTROL - GESTÃO DE NOVOS PRODUTOS (FASE 01)';
   titulo.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
-  titulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+  titulo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B1938' } };
   titulo.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   ws.getRow(1).height = 28;
 
@@ -1012,7 +1141,7 @@ async function exportarExcel() {
     cell.alignment = { vertical: 'middle', horizontal: col.align, wrapText: true };
     cell.border = {
       top: { style: 'thin', color: { argb: 'FF1D4ED8' } },
-      bottom: { style: 'medium', color: { argb: 'FF1E3A8A' } },
+      bottom: { style: 'medium', color: { argb: 'FF0B1938' } },
       left: { style: 'thin', color: { argb: 'FF1D4ED8' } },
       right: { style: 'thin', color: { argb: 'FF1D4ED8' } }
     };
@@ -1092,7 +1221,7 @@ async function exportarExcel() {
   for (let i = 1; i <= 12; i++) {
     const c = totalRow.getCell(i);
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
-    c.border = { top: { style: 'medium', color: { argb: 'FF1E3A8A' } }, bottom: { style: 'double', color: { argb: 'FF1E3A8A' } } };
+    c.border = { top: { style: 'medium', color: { argb: 'FF0B1938' } }, bottom: { style: 'double', color: { argb: 'FF0B1938' } } };
   }
 
   ws.pageSetup.printTitlesRow = '1:4';
@@ -1125,7 +1254,7 @@ function atualizarPreviaFormulario() {
         : ['Exatamente no orçamento', 'border-slate-200 bg-slate-50 text-slate-700'];
 
   $('previa-balanco').textContent = desvio === null || semDados ? texto : `${texto} (${desvio > 0 ? '+' : ''}${fmtPct(desvio)} sobre o planejado)`;
-  $('previa-custo').className = `rounded-lg border px-4 py-3 ${cor}`;
+  $('previa-custo').className = `rounded border px-4 py-2.5 ${cor}`;
 
   const atraso = diffDias($('f-dt-e-plan').value, $('f-dt-e-exec').value);
   const concluido = $('f-status').value === 'CONCLUIDO';
@@ -1167,13 +1296,16 @@ async function salvarProjeto(e) {
 
   const texto = campo => $(campo).value.trim();
   const itemAuto = id ? Number($('f-item').value) : proximoItemCodigo();
+  const respFinal = ehAdmin()
+    ? (texto('f-resp').toUpperCase() || null)
+    : (id ? (texto('f-resp').toUpperCase() || null) : (responsavelDoUsuario() || null));
 
   const payload = {
     item_codigo: itemAuto,
     unidade: $('f-unidade').value,
     status: $('f-status').value,
     cliente: texto('f-cliente').toUpperCase(),
-    responsavel_npi: texto('f-resp').toUpperCase() || null,
+    responsavel_npi: respFinal,
     tipo_projeto: $('f-tipo').value || null,
     nome_projeto: texto('f-nome').toUpperCase(),
     nnp: texto('f-nnp').toUpperCase() || null,
@@ -1240,6 +1372,10 @@ async function editarProjeto(id) {
   definirSelect('f-tipo', p.tipo_projeto);
   $('f-cliente').value = (p.cliente ?? '').toUpperCase();
   $('f-resp').value = (p.responsavel_npi ?? '').toUpperCase();
+  const podeTrocarResp = ehAdmin();
+  $('f-resp').readOnly = !podeTrocarResp;
+  $('f-resp').classList.toggle('bg-slate-100', !podeTrocarResp);
+  $('f-resp').classList.toggle('cursor-not-allowed', !podeTrocarResp);
   $('f-nome').value = (p.nome_projeto ?? '').toUpperCase();
   $('f-nnp').value = (p.nnp ?? '').toUpperCase();
   $('f-molde').value = (p.molde_produtos ?? '').toUpperCase();
@@ -1262,6 +1398,7 @@ async function editarProjeto(id) {
   $('btn-cancelar-edicao').classList.remove('hidden');
   $('btn-salvar').textContent = 'Atualizar Projeto';
   atualizarPreviaFormulario();
+  carregarHistorico(p.id);
   irParaAba('cadastro');
 }
 
@@ -1270,6 +1407,14 @@ function resetarFormulario() {
   $('form-projeto').querySelectorAll('option[data-extra]').forEach(o => o.remove());
   $('edit-id').value = '';
   $('f-item').value = proximoItemCodigo();
+
+  const inputResp = $('f-resp');
+  inputResp.value = responsavelDoUsuario();
+  const podeTrocarResp = ehAdmin();
+  inputResp.readOnly = !podeTrocarResp;
+  inputResp.classList.toggle('bg-slate-100', !podeTrocarResp);
+  inputResp.classList.toggle('cursor-not-allowed', !podeTrocarResp);
+
   $('form-titulo').textContent = 'Cadastrar Novo Projeto';
   $('btn-cancelar-edicao').classList.add('hidden');
   $('btn-salvar').textContent = 'Salvar Projeto';
@@ -1278,6 +1423,7 @@ function resetarFormulario() {
   renderizarNotas();
   anexosAtuais = [];
   renderizarAnexos();
+  carregarHistorico(null);
   atualizarPreviaFormulario();
 }
 
